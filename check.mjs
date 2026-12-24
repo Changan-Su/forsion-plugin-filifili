@@ -71,6 +71,10 @@ T('R3 翻页中途断了、被限流、返回变了：一部都不写，说明�
     const d = await runImport(h, p); A.match(d.note.textContent, /读到第 100 部时断的，什么都没有写进列表/); A.equal(h.data, before); A.equal(h.saves, 0)
   }
 })
+T('R3 网络只抖了一下：那一页再读一次，接着读完；被限流不重试', async () => {
+  const b = world(); users(b); let once = true; b.failAt = (u) => (u.searchParams.get('offset') === '50' && once ? !(once = false) : false); const h = makeHost(b), p = await h.open(), d = await runImport(h, p); A.match(d.note.textContent, /读完了，共 120 部/); A.equal(b.calls.filter((c) => c.path.includes('offset=50')).length, 2)
+  const b2 = world(); users(b2); const h2 = makeHost(b2), q = await h2.open(); b2.status = 429; const n = b2.calls.length; await runImport(h2, q); A.equal(b2.calls.length, n + 1)
+})
 T('R3 用户名：找不到说清楚；主页网址也认；空的不请求；存不上时可以重来', async () => {
   const b = world(); users(b, 3); const h = makeHost(b), p = await h.open()
   A.match((await runImport(h, p, 'nobody')).note.textContent, /找不到用户「nobody」/); const n = b.calls.length; A.match((await runImport(h, p, '  ')).note.textContent, /先填/); A.equal(b.calls.length, n)

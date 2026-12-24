@@ -97,12 +97,12 @@ const core = (() => {
       const due = Math.max(now(), last + gap); last = due
       if (due > now()) await sleep(due - now())
     }
-    async function ask(path, body, signal) {
+    async function ask(path, body, signal, wait = timeout) {
       await slot()
       try {
         if (signal?.aborted) throw fail('stopped')
         if (now() < until) throw fail('limited', { until })
-        const stop = new AbortController(), kill = () => stop.abort(), timer = setTimeout(kill, timeout)
+        const stop = new AbortController(), kill = () => stop.abort(), timer = setTimeout(kill, wait)
         signal?.addEventListener('abort', kill)
         try {
           let res
@@ -148,7 +148,9 @@ const core = (() => {
         const got = new Map(); let total = 0, offset = 0, odd = 0
         try {
           for (;;) {
-            const j = pageOf(await ask(`/v0/users/${encodeURIComponent(user)}/collections?subject_type=2&limit=50&offset=${offset}`, null, signal))
+            // 收藏接口忙时一页要几十秒，几百部又不能半途作废：每页多等一会儿，断了再试一次
+            const page = () => ask(`/v0/users/${encodeURIComponent(user)}/collections?subject_type=2&limit=50&offset=${offset}`, null, signal, timeout * 3)
+            const j = pageOf(await page().catch((e) => { if (e.code !== 'offline') throw e; return sleep(2000).then(page) }))
             total = count(j.total)
             for (const x of j.data) { const c = toCollection(x); if (c) got.set(c.show.id, c); else odd++ }
             offset += j.data.length
