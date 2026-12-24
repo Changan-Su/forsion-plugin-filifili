@@ -1,7 +1,7 @@
 /**
  * 真界面台架：隔离的 Forsion（临时 home + 临时智库）里装上真的 main.js，点一遍，截图，核对落盘。
  *   GENESIS_DESKTOP=<已构建的 desktop 检出> node test/ui.cjs <fake|look|real>
- * fake：网络换成假 Bangumi，走完主要操作并核对磁盘。look：同一份假数据，拍亮、暗、非默认配色、中英文、720 宽和手机宽。
+ * fake：网络换成假 Bangumi，走完主要操作并核对磁盘。look：同一份假数据，拍亮、暗、非默认配色、中英文、最小窗口和主视图 720 宽。
  * real：连真的 Bangumi 跑时间表、目录、搜索、详情；另给 BGM_USER=<公开账号> 就试一次导入。用户名和真实返回不进仓库。
  * 截图和收据写进 .raw/。要占界面锁，在 Forsion 仓里用 .claude/skills/forsion-demo/scripts/locked-run.cjs 跑。
  */
@@ -81,6 +81,7 @@ const disk = () => JSON.parse(fs.readFileSync(path.join(home, 'plugins-data', `$
       const src = await s.ev(() => { const e = document.querySelector('.ffl-src'); return { ...e.dataset, guest: !!e.querySelector('[data-guest]'), h: Math.round(e.getBoundingClientRect().height) } }); check('片源的挂接位置写着番剧和下一集，重画后插进来的还在', src.showId === '101' && src.nextEpisode === '11' && src.guest, JSON.stringify(src))
       await s.ev(() => document.querySelector('[data-guest]').remove()); check('没人插东西时看不出空位', (await s.ev(() => document.querySelector('.ffl-src').getBoundingClientRect().height)) === 0)
       await win.getByRole('button', { name: '撤销' }).last().click(); check('撤销回到之前', await until(() => disk().shows[101].p === 0)); await act('mark:10'); await until(() => disk().shows[101].p === 10)
+      const engine = path.join(home, 'tangu/plugin-data', ID), { load } = await import(require('url').pathToFileURL(path.join(REPO, `tangu-plugins/${ID}-tools/dist/index.mjs`))); check('工具读得到界面写的那份', await until(async () => (await load(engine)).snap?.shows[0]?.watched === 10), JSON.stringify(await load(engine)).slice(0, 160))
       await act('rate'); await menu('9'); check('打分', await until(() => disk().shows[101].r === 9)); await act('bell'); check('关掉这部的提醒', await until(() => disk().shows[101].bell === false)); await act('bell'); await until(() => disk().shows[101].bell === true)
       await main.locator('.ffl-status button').first().click(); await win.getByRole('option', { name: '搁置' }).first().click(); check('换状态', await until(() => disk().shows[101].s === 'hold')); await main.locator('.ffl-status button').first().click(); await win.getByRole('option', { name: '在看' }).first().click(); await until(() => disk().shows[101].s === 'doing')
       await act('menu'); await menu('观看笔记'); await notes.waitFor(); await notes.locator('[data-in=time]').fill('13：25'); await notes.locator('[data-in=note]').click(); await win.keyboard.type('雾正好散了'); await act('mark:11'); check('写到一半改进度，字还在', (await notes.locator('[data-in=note]').inputValue()) === '雾正好散了')
@@ -107,7 +108,12 @@ const disk = () => JSON.parse(fs.readFileSync(path.join(home, 'plugins-data', `$
       await s.setTheme('dark'); await s.shot('look-detail-dark'); await s.setTheme('zhi'); await s.shot('look-detail-zhi'); await row('时间表').click(); await s.sleep(400); await s.shot('look-week-zhi'); await s.setTheme('dark'); await s.shot('look-week-dark'); await s.setTheme('light')
       await row('晨雾邮局').click(); await act('menu'); await s.sleep(300); await s.shot('look-menu', { park: false }); await menu('观看笔记'); await notes.waitFor(); await s.sleep(700); await s.shot('look-notes'); await fits('详情加右栏')
       const size = (w, h) => app.evaluate(({ BrowserWindow }, [w, h]) => { const x = BrowserWindow.getAllWindows()[0]; x.setMinimumSize(300, 300); x.setContentSize(w, h) }, [w, h])
-      await size(720, 900); await s.sleep(1200); await s.shot('look-720-notes'); await fits('720 宽、右栏开着'); await row('时间表').click().catch(() => {}); await s.ev((id) => document.querySelector('.ffl-main') && id, ID); await s.sleep(500); await s.shot('look-720-week'); await fits('720 宽的时间表'); await size(1512, 950); await s.sleep(800)
+      const inside = async (n) => { const v = await s.ev(() => [innerWidth, ...[...document.querySelectorAll('.ffl')].filter((e) => e.offsetParent).map((e) => Math.round(e.getBoundingClientRect().right))]); check(`${n}：没有被窗口右缘切掉`, v.slice(1).every((x) => x <= v[0] + 1), JSON.stringify(v)) }
+      const wide = () => s.ev(() => document.querySelector('.ffl-main').clientWidth)
+      await size(880, 900); await s.sleep(1200); await s.shot('look-880-notes'); await fits('最小窗口、右栏开着'); console.log('NOTE 最小窗口 [窗口宽, 各栏右缘]：界面放大到 110% 时宿主各栏的最小宽度之和会超出窗口一点', await s.ev(() => JSON.stringify([innerWidth, ...[...document.querySelectorAll('.ffl')].map((e) => Math.round(e.getBoundingClientRect().right))]))); await row('时间表').click(); await s.sleep(500); await s.shot('look-880-week'); await fits('最小窗口的时间表')
+      // 主视图 720 宽：窗口宽度按差多少补，右栏一直开着
+      for (let k = 0, w = 1300; k < 4 && Math.abs((await wide()) - 720) > 6; k++) { await size(w, 900); await s.sleep(700); w += Math.round((720 - (await wide())) * 1.1) }
+      check('主视图调到了 720 宽', Math.abs((await wide()) - 720) <= 6, String(await wide())); await s.shot('look-main720-week'); await fits('主视图 720：时间表'); await inside('主视图 720：时间表'); await row('目录').click(); await until(async () => (await main.locator('.ffl-card').count()) === 20); await s.shot('look-main720-cat'); await fits('主视图 720：目录'); await row('晨雾邮局').click(); await s.sleep(500); await s.shot('look-main720-detail'); await fits('主视图 720：详情'); await size(1512, 950); await s.sleep(800)
       await s.ev(() => { localStorage.setItem('tangu_locale', 'en') }); await win.reload(); await win.waitForSelector('.rb-space'); await go(); await until(async () => (await main.locator('.ffl-card').count()) > 0); await s.sleep(1200); await s.shot('look-en-week'); await fits('英文时间表'); check('英文界面里没有中文', !/[\u4e00-\u9fff]/.test((await s.ev(() => [...document.querySelectorAll('.ffl-main .btn,.ffl-main .ffl-head,.ffl-main .ffl-sh,.ffl-main .ffl-pg,.ffl-main .ffl-mt')].map((e) => e.innerText).join(' ')))))
       await win.locator('.t2sw').getByText('朝霧郵便局', { exact: true }).first().click(); await until(() => main.locator('.ffl-ep').count()); await s.sleep(500); await s.shot('look-en-detail'); await fits('英文详情')
     }

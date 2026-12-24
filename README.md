@@ -42,7 +42,7 @@
 
 除了整理成笔记，别的功能不需要智库。
 
-**现在不跨设备同步。** 插件声明了 `syncData`，但 Forsion 2.15 停用了插件数据的账号同步，所以电脑和手机上各是一份。Forsion 恢复这项同步后，插件不用改；那时是整份同步，编辑得晚的那份赢。
+**现在不跨设备同步。** 插件声明了 `syncData`，但 Forsion 从 2026-11-27 起停用了插件数据的账号同步，所以电脑和手机上各是一份。Forsion 恢复这项同步后，插件不用改；那时是整份同步，编辑得晚的那份赢。
 
 ## 联网
 
@@ -73,7 +73,7 @@ Filifili keeps track of the anime you watch: a weekly schedule, a seasonal catal
 - Reminders appear once a day (20:00 by default) while Forsion is open. Bangumi only gives the air date, not the hour.
 - Your records are never deleted because Bangumi is unreachable or a show disappears. If your list can't be read, the plugin stops instead of treating it as empty.
 - Titles are shown in the original language in the English interface, because Bangumi has no English titles.
-- **Your list does not sync between devices at the moment.** The plugin declares `syncData`, but Forsion 2.15 has turned off account sync for plugin data.
+- **Your list does not sync between devices at the moment.** The plugin declares `syncData`, but Forsion turned off account sync for plugin data on 2026-11-27.
 - It connects only to `api.bgm.tv` and `lain.bgm.tv`. Your username is used only when you choose **Read** and is not stored.
 - On desktop, Tangu gets one read-only tool, `filifili_list`. It is not available on phones. The phone version has not been tested on a device.
 
