@@ -23,7 +23,8 @@ export async function load(dir) {
   let snap
   try { snap = JSON.parse(text) } catch { return { error: error('DAMAGED', 'The shared list is damaged. Ask the user to restart Forsion. This does not mean the list is empty.') } }
   if (snap?.error) return { error: error('PLUGIN_CANNOT_READ', `${APP.name} itself cannot read the user's saved list right now (${snap.error}, as of ${snap.writtenAt}). Tell the user to open it, which explains what to do. This does not mean the list is empty.`) }
-  if (snap?.schema !== 1 || !Array.isArray(snap.shows) || !Array.isArray(snap.notes)) return { error: error('UNKNOWN_FORMAT', 'The shared list is in a format this tool does not know. Ask the user to restart Forsion. This does not mean the list is empty.') }
+  const fits = (list, test) => Array.isArray(list) && list.every((x) => x && typeof x === 'object' && test(x))
+  if (snap?.schema !== 1 || !fits(snap.shows, (s) => typeof s.title === 'string' && STATUS.includes(s.status) && Number.isInteger(s.watched)) || !fits(snap.notes, (x) => typeof x.text === 'string')) return { error: error('UNKNOWN_FORMAT', 'The shared list is in a format this tool does not know. Ask the user to restart Forsion. This does not mean the list is empty.') }
   return { snap }
 }
 

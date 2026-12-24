@@ -77,6 +77,19 @@ T('R3 用户名：找不到说清楚；主页网址也认；空的不请求；�
   const d = await runImport(h, p, 'https://bgm.tv/user/test-user'); h.saveFails = true; A.equal(await d.actions.at(-1).run(), false); A.equal(h.data, null); A.match(d.note.textContent, /没有存上/)
 })
 T('R3 超过能同步的大小：一部都不加', () => { const items = Array.from({ length: 6000 }, (_, i) => ({ show: show(i + 1, '很长的名字'.repeat(4)), rec: { s: 'done', p: 1 } })); A.ok(core.sizeOf(core.importMerge(items, 1)(core.blank())) > core.LIMIT) })
+T('上限在保存那一步拦：导入、笔记都不写，已经超了也还能删', async () => {
+  const b = world(); b.collect('big', [[1, 3, 2]]); const pad = (n) => Array.from({ length: n }, (_, i) => ({ id: `n${i}`, show: 9, ep: 1, x: '字'.repeat(1700), at: 1 })), h = makeHost(b, { data: seed({ 9: REC('doing', 3) }, pad(99)) }), p = await h.open(), was = h.data; A.ok(was.length > 0)
+  const over = p.edit((d) => ({ ...d, notes: [...d.notes, { id: 'z', show: 9, ep: 1, x: '字'.repeat(9000), at: 1 }] })); A.equal(await over, null); A.equal(h.data, was); A.match(h.notes.at(-1).m, /500 KB/)
+  const h2 = makeHost(world(), { data: seed({ 9: REC('doing', 3) }, pad(120)) }), q = await h2.open(); await q.removeShow(9); A.equal(JSON.parse(h2.data).shows[9], undefined, '超了也能移出')
+})
+T('接口总数不对：当接口变了，不当成取全了，也不一直翻', async () => {
+  const page = (total, n = 50) => ({ data: Array.from({ length: n }, (_, i) => ({ type: 0, sort: i + 1, ep: i + 1 })), total }), run = async (body) => { let n = 0; const c = core.client(async () => { n++; return { ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify(body) } }, { sleep: async () => {} }); for (const f of [() => c.episodes(1), () => c.collections('u')]) await A.rejects(f(), (e) => e.code === 'changed'); return n }
+  for (const t of [undefined, 0, -1, 1.5, '50', 10, 1e9]) A.equal(await run(page(t)), 2, String(t)); await run(page(500, 0))
+})
+T('时间表没取成：不会每次巡查都重试；停用之后不再发请求', async () => {
+  const b = world(); b.offline = true; const h = makeHost(b, { now: at('12:00') }), p = await h.open(); p.tick(); await h.idle(p); const n = b.calls.length; for (let i = 0; i < 5; i++) { p.tick(); await h.idle(p) } A.equal(b.calls.length, n); h.now = at('12:04'); p.tick(); await h.idle(p); A.equal(b.calls.length, n + 1)
+  b.offline = false; p.stop(); await p.refreshShow(1, true).catch(() => {}); A.equal(b.calls.length, n + 1)
+})
 T('R4 断网：列表还在，进度能改；连上之后不丢', async () => {
   const b = world(), h = makeHost(b, { data: seed({ 1: REC('doing', 3) }) }); let p = await h.open(); await sleep(20); p.stop()
   b.offline = true; p = await h.open(); const row = h.list(p)[0]; A.deepEqual([row.title, row.hint, row.unread], ['甲番', '3 / 12', true]); await p.mark(1, 6); A.equal(h.show(1).p, 6); A.equal(p.state.calErr, null, '时间表还新鲜就不请求')
@@ -199,6 +212,10 @@ T('工具：读快照，已播几集按提问那天算；看不到就报错，�
     A.equal(JSON.parse(answer(snap, {}, new Date(at('12:00', 7)))).shows[0].airedEpisodes, 11); A.deepEqual(JSON.parse(answer(snap, { query: 'ots' })).shows.map((s) => s.id), [2]); A.match(JSON.parse(answer(snap, { status: 'x' })).message, /^status: must be one of/)
     A.equal(JSON.parse(answer({ ...snap, shows: [], notes: [] })).ok, true, '真的空和读不到分得开')
   } finally { rmSync(dir, { recursive: true }) }
+})
+T('工具：快照没写成会补写；里面有认不出的条目就报错', async () => {
+  const h = makeHost(world(), { data: seed({ 1: REC('doing', 7) }) }), p = await h.open(), seenNow = () => JSON.parse(h.files.get('agent/list.json')).shows[0].watched; await sleep(20); h.shareFails = true; await p.mark(1, 8); await sleep(20); A.equal(seenNow(), 7); h.shareFails = false; p.tick(); await sleep(20); A.equal(seenNow(), 8)
+  const dir = mkdtempSync(join(tmpdir(), 'shelf-')); try { mkdirSync(join(dir, 'agent')); for (const x of [{ shows: [null], notes: [] }, { shows: [{ title: 'a' }], notes: [] }, { shows: [], notes: [{}] }]) { writeFileSync(join(dir, 'agent/list.json'), JSON.stringify({ schema: 1, ...x })); A.equal(JSON.parse((await toolLoad(dir)).error).error, 'UNKNOWN_FORMAT') } } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 T('工具：几百部时分批给，说明还剩多少；笔记太长也说明', () => {
   const shows = Array.from({ length: 150 }, (_, i) => ({ id: i + 1, title: `t${i}`, originalTitle: '', status: 'done', watched: 1, airDates: null, updatedAt: null })), notes = Array.from({ length: 30 }, () => ({ showId: 1, text: '长'.repeat(500) })), a = JSON.parse(answer({ schema: 1, writtenAt: 'x', shows, notes }))

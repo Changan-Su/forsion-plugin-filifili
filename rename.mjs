@@ -10,7 +10,7 @@ export const APP = JSON.parse(/const APP = (\{.*\})/.exec(readFileSync(join(ROOT
 export const files = (dir = ROOT) => readdirSync(dir).filter((n) => !SKIP.has(n)).flatMap((n) => { const p = join(dir, n); return statSync(p).isDirectory() ? files(p) : [p] })
 if (process.argv[1] === import.meta.filename) {
   const [id, name] = process.argv.slice(2)
-  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(id || '') || !name || /['"]/.test(name)) { console.error('用法：node rename.mjs <新 ID> <新名字>'); process.exit(2) }
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(id || '') || !name || /['"`$\\/\u0000-\u001f]/.test(name)) { console.error('用法：node rename.mjs <新 ID> <新名字>'); process.exit(2) }
   const under = (s) => s.replace(/-/g, '_')
   const swap = (s) => s.replaceAll(APP.id, id).replaceAll(under(APP.id), under(id)).replaceAll(APP.name, name)
   for (const p of files()) { const a = readFileSync(p, 'utf8'), b = swap(a); if (a !== b) { writeFileSync(p, b); console.log('改了', p.slice(ROOT.length + 1)) } }

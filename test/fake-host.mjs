@@ -34,7 +34,7 @@ export function makeHost(b, o = {}) {
       saveData: async (v) => { await sleep(2); if (h.saveFails) throw new Error('disk full'); h.data = JSON.stringify(v); h.saves++ },
       ui: { confirm: async () => h.confirm, contextMenu: () => {}, openDialog: (d) => { h.dialogs.push(d); const mk = () => ({ value: '', textContent: '', disabled: false, classList: { toggle() {} }, addEventListener() {}, focus() {} }), parts = { input: mk(), p: mk() }; d.input = parts.input; d.note = parts.p; d.mount?.({ set innerHTML(_) {}, querySelector: (s) => parts[s] }); return { update: (x) => Object.assign(d, x), close() {}, dispose() {} } } },
       storage: {
-        readText: async (p) => { if (h.cacheFails) throw new Error('EIO'); return h.files.get(p) ?? null }, write: async (p, v) => { if (dead) throw new Error('plugin-disposed'); h.files.set(p, v) },
+        readText: async (p) => { if (h.cacheFails) throw new Error('EIO'); return h.files.get(p) ?? null }, write: async (p, v) => { if (dead) throw new Error('plugin-disposed'); if (h.shareFails && p.startsWith('agent/')) throw new Error('EIO'); h.files.set(p, v) },
         list: async (d) => [...h.files.keys()].filter((k) => k.startsWith(`${d}/`)).map((k) => ({ name: k.slice(d.length + 1) })), url: (p) => `asset:${p}`,
       },
       app: {

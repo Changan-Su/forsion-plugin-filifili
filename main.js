@@ -122,7 +122,8 @@ const core = (() => {
         } finally { clearTimeout(timer); signal?.removeEventListener('abort', kill) }
       } finally { flying--; next() }
     }
-    const pageOf = (j) => { if (!isObj(j) || !Array.isArray(j.data)) throw fail('changed'); return j }
+    /** 总数不对就当接口变了：信了它会只取到第一页，还以为取全了；总数大得离谱则会一直翻下去。 */
+    const pageOf = (j) => { if (!isObj(j) || !Array.isArray(j.data) || !Number.isInteger(j.total) || j.total < j.data.length || j.total > 50000) throw fail('changed'); return j }
     return {
       async calendar() { const days = toCalendar(await ask('/calendar')); if (!days) throw fail('changed'); return days },
       async show(id) { const s = toShow(await ask(`/v0/subjects/${id}`)); if (!s) throw fail('changed'); return s },
@@ -131,7 +132,8 @@ const core = (() => {
         for (let offset = 0; ;) {
           const j = pageOf(await ask(`/v0/episodes?subject_id=${id}&type=0&limit=200&offset=${offset}`))
           all.push(...j.data); offset += j.data.length
-          if (!j.data.length || offset >= count(j.total)) return toEpisodes(all)
+          if (offset >= j.total) return toEpisodes(all)
+          if (!j.data.length) throw fail('changed') // 说还有，却给了一页空的
         }
       },
       /** q 有字就全站搜；没字就按季度、类型列。未入榜的番评分只有几个人打，按评分排时不列。 */
@@ -289,7 +291,7 @@ const core = (() => {
   const seconds = (t) => str(t).split(':').reduce((n, x) => n * 60 + (Number(x) || 0), 0)
   const byTime = (a, b) => seconds(a.t) - seconds(b.t) || (a.at || 0) - (b.at || 0)
   /** 文件名：去掉各系统不收的字符和会断掉双链的字符。 */
-  const fileName = (v) => { const s = line(v).replace(/[\\/:*?"<>|#^[\]\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, 80).trim(); return !s || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(s) ? `${s || 'note'} 1` : s }
+  const fileName = (v) => { const s = line(v).replace(/[\\/:*?"<>|#^[\]\u0000-\u001f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, 80).trim(); return !s || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(s) ? `${s || 'note'} 1` : s }
   function noteBody(notes, info, w) {
     const eps = [...new Set(notes.map((x) => count(x.ep)))].sort((a, b) => a - b)
     return `${eps.map((ep) => {
@@ -359,6 +361,7 @@ const change = (op) => locked(async () => {
   try { doc = await read() } catch (e) { block(e); throw e }
   const next = op(doc)
   if (!next) { adopt(doc); return null }
+  if (core.sizeOf(next) > core.LIMIT && core.sizeOf(next) > core.sizeOf(doc)) { adopt(doc); throw core.fail('too-big') } // 已经超了也还能删
   try { await ctx.saveData(next) } catch { throw core.fail('save-failed') }
   adopt(next); writeLs('rev', `${Date.now()}-${Math.random()}`)
   return { before: doc, after: next }
@@ -370,7 +373,7 @@ async function edit(op) {
 
 const errText = (e) => ({
   offline: () => L('连不上 Bangumi。', "Can't reach Bangumi."),
-  limited: () => L('Bangumi 说请求太多了，过一分钟再试。', 'Bangumi is limiting requests. Try again in a minute.'),
+  limited: () => L('Bangumi 说请求太多了，过一会儿再试。', 'Bangumi is limiting requests. Try again later.'),
   gone: () => L('Bangumi 上找不到了。', 'Not found on Bangumi.'),
   changed: () => L('Bangumi 返回的内容认不出来，可能是它的接口变了。', "Bangumi's reply can't be read. Its interface may have changed."),
   server: () => L(`Bangumi 出错了（${e.status}）。`, `Bangumi returned an error (${e.status}).`),
@@ -381,13 +384,13 @@ const errText = (e) => ({
   'read-failed': () => L('你的追番记录暂时读不到，没有改动它。', "Your list can't be read right now. Nothing was changed."),
   'no-storage': () => L('这个版本的 Forsion 存不了追番记录。', "This version of Forsion can't store your list."),
   'save-failed': () => L('没有存上，再试一次。', "That wasn't saved. Try again."),
-  'too-big': () => L('加上这些番，记录会超过能同步的大小（500 KB），所以一部都没有导入。', 'With these shows your list would exceed the size that can sync (500 KB), so nothing was imported.'),
+  'too-big': () => L('这样改，记录会超过上限（500 KB），所以没有存。可以先移出一些番，或删掉一些笔记。', 'This would take your list over its 500 KB limit, so nothing was saved. Remove some shows or notes first.'),
   'note-gone': () => L('这条笔记已经在别处删掉了。', 'This note was deleted elsewhere.'),
 }[e?.code] || (() => L('没有完成，再试一次。', "That didn't work. Try again.")))()
 const toast = (text, o) => ctx.notify?.(text, o)
 
 // ── 缓存：能重新取的都在这里，坏了就重来 ──────────────────────────────────
-const api = core.client((u, i) => fetch(u, i), { sleep })
+const api = core.client((u, i) => { if (off.signal.aborted) throw core.fail('stopped'); return fetch(u, i) }, { sleep })
 let cache = {}
 const seen = new Map() // 只看过、没加进列表的，不落盘
 const opened = new Set(), covers = new Set()
@@ -408,8 +411,9 @@ async function loadCache() {
   if (!store) return
   const json = async (p) => { try { const j = JSON.parse(await store.readText(p)); return core.isObj(j) && j.v === 1 ? j : null } catch { return null } }
   const [a, b, c] = await Promise.all([json('cache/shows.json'), json('cache/calendar.json'), store.list('cache/covers').catch(() => [])])
-  if (a && core.isObj(a.shows)) cache = { ...a.shows, ...cache }
-  if (b && core.isObj(b.days) && !state.cal) { state.cal = b.days; state.calAt = Number(b.at) || 0 }
+  const okay = (x) => core.isObj(x) && Number.isInteger(x.id) && (x.list === undefined || (Array.isArray(x.list) && x.list.every(Array.isArray)))
+  if (a && core.isObj(a.shows)) cache = { ...Object.fromEntries(Object.entries(a.shows).filter(([, x]) => okay(x))), ...cache }
+  if (b && core.isObj(b.days) && Object.values(b.days).every((d) => Array.isArray(d) && d.every(okay)) && !state.cal) { state.cal = b.days; state.calAt = Number(b.at) || 0 }
   for (const f of c) covers.add(f.name)
 }
 /** 记下资料。没进列表的只留在内存，打开过详情的才落盘。 */
@@ -443,14 +447,15 @@ function refreshMine(force) {
     return ok
   })().finally(() => { mineRun = null }))
 }
+let calWait = 0 // 没取成就隔几分钟再试
 async function refreshCal(force) {
-  if (state.calBusy || (!force && state.cal && Date.now() - state.calAt < 6 * HOUR && core.dayOf(new Date(state.calAt)) === today())) return
+  if (state.calBusy || (!force && Date.now() < calWait) || (!force && state.cal && Date.now() - state.calAt < 6 * HOUR && core.dayOf(new Date(state.calAt)) === today())) return
   set({ calBusy: true })
   try {
     const days = await api.calendar()
     for (const s of Object.values(days).flat()) { const { hot, ...show } = s; remember({ ...infoOf(s.id), ...show, eps: show.eps, date: show.date || infoOf(s.id)?.date || '' }) }
-    set({ cal: days, calAt: Date.now(), calErr: null }); saveCache()
-  } catch (e) { set({ calErr: e }) } finally { set({ calBusy: false }) }
+    set({ cal: days, calAt: Date.now(), calErr: null }); saveCache(); share()
+  } catch (e) { calWait = Date.now() + 3 * 60e3; set({ calErr: e }) } finally { set({ calBusy: false }) }
 }
 /** 第一次有界面要用时才取数，没打开过就不联网。 */
 let awake = false
@@ -486,14 +491,15 @@ function coverUrl(id, small) {
 }
 
 // 给工具看的快照
-let shareTimer
+let shareTimer, shareDue = false
 function share() {
   if (!store || !MAIN) return
   clearTimeout(shareTimer)
   shareTimer = setTimeout(() => {
     if (off.signal.aborted || !state.ready) return
     const body = state.doc && (!state.blocked || state.blocked === 'restart') ? core.snapshot(state.doc, infoOf, state.cal, Date.now()) : { schema: 1, writtenAt: new Date().toISOString(), error: state.blocked }
-    store.write('agent/list.json', JSON.stringify(body)).catch(() => {})
+    shareDue = false
+    store.write('agent/list.json', JSON.stringify(body)).catch(() => { shareDue = true }) // 留着的是旧的一份，下次巡查时重写
   }, 400)
 }
 
@@ -765,7 +771,7 @@ function notesPage() {
   if (!state.doc) return blockedPart()
   const info = infoOf(id), rec = core.recOf(state.doc, id), all = core.notesOf(state.doc, id).sort((a, b) => (b.ep || 0) - (a.ep || 0) || core.byTime(a, b))
   const ep = state.noteEp ?? core.progress(rec), one = state.noteScope === 'ep', ls = one ? all.filter((x) => (x.ep || 0) === ep) : all
-  const where = (n) => (n ? epText(info, n) : L('整部番', 'Whole show')), max = Math.max(core.totalOf(info), core.progress(rec), ...all.map((x) => x.ep || 0))
+  const where = (n) => (n ? epText(info, n) : L('整部番', 'Whole show')), max = Math.min(5000, Math.max(core.totalOf(info), core.progress(rec), ...all.map((x) => x.ep || 0)))
   const opts = [{ value: '0', label: where(0) }, ...Array.from({ length: max }, (_, i) => ({ value: String(max - i), label: where(max - i) }))]
   const head = { k: 'head', cls: 'ffl-nh', sig: `${state.noteScope}${ep}`, html: `<div class="ffl-sh"><h3>${esc(titleOf(id))}</h3><span class="ffl-sp"></span>${all.length ? ib('tonote', 'notebook-text', L('整理成一篇笔记', 'Turn into a note')) : ''}</div><span></span>`,
     live: (el) => control(el.lastChild, { type: 'segmented', value: state.noteScope, label: L('范围', 'Range'), options: [{ value: 'show', label: L('全部', 'All') }, { value: 'ep', label: where(ep) }], onChange: (v) => set({ noteScope: v }) }) }
@@ -867,7 +873,7 @@ function importDialog(preset = '') {
   /** 一次写完。写之前重新看一遍谁已经在列表里。 */
   async function write(items) {
     try {
-      const r = await change((doc) => { const next = core.importMerge(items, Date.now())(doc); if (next && core.sizeOf(next) > core.LIMIT) throw core.fail('too-big'); return next })
+      const r = await change(core.importMerge(items, Date.now()))
       for (const { show } of items) if (!infoOf(show.id)?.at) remember(show)
       const n = r ? Object.keys(r.after.shows).length - Object.keys(r.before.shows).length : 0
       toast(L(`加入了 ${n} 部，${items.length - n} 部原来就有，没有改动`, `Added ${n}. ${items.length - n} already on your list were left as they were.`), { level: 'success', key: 'import' })
@@ -880,7 +886,7 @@ function importDialog(preset = '') {
       el.innerHTML = `<div class="ffl-dlg"><input class="ffl-in" autocomplete="off" spellcheck="false" placeholder="${esc(L('用户名，或个人主页网址', 'Username or profile address'))}" aria-label="${esc(L('Bangumi 用户名', 'Bangumi username'))}"><p class="ffl-mut" role="status"></p></div>`
       input = el.querySelector('input'); note = el.querySelector('p'); input.value = preset
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); go() } })
-      setTimeout(() => (preset ? go() : input.focus()), 50)
+      setTimeout(() => { if (stop.signal.aborted || off.signal.aborted) return; if (preset) go(); else input.focus() }, 50)
     },
     actions: [cancel, start], onClose: () => stop.abort(),
   })
@@ -1033,6 +1039,7 @@ function tick() {
   if (off.signal.aborted) return
   if (state.day !== today()) { state.openDays.clear(); set({ day: today() }) }
   if (awake) { refreshCal(); if (Date.now() - lastMine > HOUR) { lastMine = Date.now(); refreshMine() } }
+  if (shareDue) share()
   remind().catch(() => {})
 }
 let lastMine = Date.now()
