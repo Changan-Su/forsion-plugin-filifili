@@ -1,0 +1,27 @@
+{
+  "id": "anime-shelf",
+  "name": "番架",
+  "nameEn": "Anime Shelf",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "minAppVersion": "2.14.3",
+  "main": "main.js",
+  "syncData": true,
+  "description": "追番用的目录、放送时间表、分集进度、打分、更新提醒和观看笔记。资料来自 Bangumi，不用登录。只读 Bangumi，不往上写。不含片源，也不播放。",
+  "descriptionEn": "Keeps track of the anime you watch: catalog, weekly schedule, episode progress, ratings, new-episode reminders and watch notes. Data comes from Bangumi without signing in. Nothing is written back. It has no video sources and does not play anything.",
+  "onboarding": {
+    "intro": "挑几部在追的番，左边是你的列表，中间按星期排好更新。",
+    "steps": [
+      { "title": "加进列表", "description": "在「目录」里按季度挑，或者搜番名，打开后点「加入在看」。已经在用 Bangumi 的，可以在本插件的设置里填用户名，把公开的收藏读进来。" },
+      { "title": "记进度", "description": "在番的详情页点某一集前面的圈，表示看到了这一集，前面的都算看过。点错了可以撤销。" }
+    ],
+    "settings": true,
+    "en": {
+      "intro": "Pick the shows you are watching. Your list is on the left and the week's episodes are in the middle.",
+      "steps": [
+        { "title": "Add shows", "description": "Browse the catalog by season or search for a title, open it and choose \"Start watching\". If you already use Bangumi, enter your username in this plugin's settings to read your public collection." },
+        { "title": "Track progress", "description": "On a show's page, choose the circle in front of an episode to say you have watched up to it. You can undo that." }
+      ]
+    }
+  }
+}

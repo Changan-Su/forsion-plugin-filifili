@@ -1,0 +1,8 @@
+{
+  "id": "anime-shelf-tools",
+  "name": "番架工具",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "entry": "dist/index.mjs",
+  "description": "给 Tangu 的一个只读工具：查在追的番、进度、评分和观看笔记。"
+}

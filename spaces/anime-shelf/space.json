@@ -1,0 +1,14 @@
+{
+  "id": "anime-shelf",
+  "name": { "zh": "番架", "en": "Anime Shelf" },
+  "icon": "video",
+  "iconFile": "icon.svg",
+  "version": "0.1.0",
+  "layout": {
+    "left": [{ "type": "workspace", "params": { "mode": "plugin:anime-shelf:list" }, "pinned": true }],
+    "main": [{ "type": "plugin:anime-shelf:main", "mainPage": true, "pinned": true }],
+    "right": []
+  },
+  "mobile": { "listFirst": true },
+  "requires": { "views": ["plugin:anime-shelf:main"] }
+}
