@@ -689,18 +689,19 @@ function detailPage() {
     : err ? `${errText(err)}${info ? L('下面是上次存下的资料，进度照样能改。', ' Showing what was saved last time. You can still change your progress.') : rec ? L('暂时没有这部番的资料，进度照样能改。', ' No details for this show yet. You can still change your progress.') : ''}` : ''
   const at = epText(info, p)
   const say = !rec ? '' : rec.s === 'done' ? L('全部看完', 'All watched') : !p ? (left ? L(`还没开始看，已经播了 ${aired} 集`, `Not started, ${aired} aired`) : L('还没开始看', 'Not started'))
-    : left ? L(`看到${at}，还有 ${left} 集没看`, `Watched up to ${at}, ${left} to go`) : next ? L(`看到${at}，下一集${dateText(next.day)}${dow(core.weekday(next.day))}播出`, `Watched up to ${at}. Next one airs ${dow(core.weekday(next.day))}, ${dateText(next.day)}`)
+    : left ? L(`看到${at}，还有 ${left} 集没看`, `Watched up to ${at}, ${left} to go`) : next ? L(`看到${at}，下一集 ${dateText(next.day)}${dow(core.weekday(next.day))}播出`, `Watched up to ${at}. Next one airs ${dow(core.weekday(next.day))}, ${dateText(next.day)}`)
       : total && p >= total ? L(`看到${at}，已经是最后一集`, `Watched up to ${at}, the last one`) : L(`看到${at}`, `Watched up to ${at}`)
-  const canNext = rec && rec.s !== 'done' && (left > 0 || (left === null && (!total || p < total)))
+  const wait = !info?.list && state.busy.has(id) // 分集还在取，不知道哪些没播，先不让点；取不到就照样能点
+  const canNext = !wait && rec && rec.s !== 'done' && (left > 0 || (left === null && (!total || p < total)))
   const prog = rec ? [{ k: 'prog', cls: 'ffl-pg', html: `<div><span>${esc(say)}</span>${total ? `<i class="ffl-tr"><i style="width:${Math.min(100, ((rec.s === 'done' ? total : p) / total) * 100)}%"></i></i>` : ''}</div>${canNext ? btn(`mark:${p + 1}`, L(`${epText(info, p + 1)}看完了`, `Watched ${epText(info, p + 1)}`), 'check') : rec.s === 'doing' && total && p >= total ? btn('finish', L('标成看过', 'Mark as watched'), 'check') : ''}` }] : []
   // 给以后的拓展「片源」留的位置：类名和这几个属性是约定，别改名。没人往里插东西时不占地方。
   const nextEp = total ? Math.min(total, p + 1) : p + 1
   const src = { k: 'src', cls: 'ffl-src', attrs: { 'data-show-id': id, 'data-next-episode': nextEp, 'data-next-episode-label': core.epNo(info, nextEp), 'data-title': info?.n || rec?.n || '', 'data-original-title': info?.o || rec?.o || '' } }
   const n = Math.max(total, rec?.s === 'done' ? 0 : p), chunks = n > CHUNK + 20 ? Math.ceil(n / CHUNK) : 1, chunk = chunks > 1 ? Math.min(chunks - 1, state.chunk ?? Math.floor(Math.min(p, n - 1) / CHUNK)) : 0
   const rows = Array.from({ length: chunks > 1 ? Math.min(CHUNK, n - chunk * CHUNK) : n }, (_, i) => chunk * CHUNK + i + 1).map((i) => {
-    const e = list[i - 1], done = i <= p, future = !done && aired !== null && i > aired
+    const e = list[i - 1], done = i <= p, future = !done && (wait || (aired !== null && i > aired))
     const t = e ? (L(1, 0) ? e[3] || e[2] : e[2] || e[3]) : ''
-    return `<div class="ffl-ep${done ? ' ffl-seen' : ''}${future ? ' ffl-fut' : ''}"><button type="button" class="ffl-ck" data-act="mark:${i}"${future ? ' disabled' : ''} aria-pressed="${done}" aria-label="${esc(L(`看到${epText(info, i)}`, `Watched up to ${epText(info, i)}`))}">${done ? ic('check', 13) : ''}</button><b>${esc(core.epNo(info, i))}</b><span>${esc(t || (future ? L('未播出', 'Not aired') : ''))}</span><small>${e?.[1] ? esc(e[1] === state.day ? L('今天', 'Today') : dateText(e[1])) : ''}</small></div>`
+    return `<div class="ffl-ep${done ? ' ffl-seen' : ''}${future ? ' ffl-fut' : ''}"><button type="button" class="ffl-ck" data-act="mark:${i}"${future ? ' disabled' : ''} aria-pressed="${done}" aria-label="${esc(L(`看到${epText(info, i)}`, `Watched up to ${epText(info, i)}`))}">${done ? ic('check', 13) : ''}</button><b>${esc(core.epNo(info, i))}</b><span>${esc(t || (future && !wait ? L('未播出', 'Not aired') : ''))}</span><small>${e?.[1] ? esc(e[1] === state.day ? L('今天', 'Today') : dateText(e[1])) : ''}</small></div>`
   }).join('')
   const eps = n ? [{ k: 'eps', sig: `${chunks}${chunk}${L(1, 2)}`, html: `<div class="ffl-sh"><h3>${esc(L('分集', 'Episodes'))}</h3><span class="ffl-chunk"></span><span class="ffl-sp"></span><small>${esc(L('点圈标记看到哪一集', 'Tap a circle to mark progress'))}</small></div><div class="ffl-eps">${rows}</div>`,
     live: (el) => (chunks > 1 ? control(el.querySelector('.ffl-chunk'), { type: 'select', value: String(chunk), label: L('分集范围', 'Episode range'), options: Array.from({ length: chunks }, (_, i) => ({ value: String(i), label: `${i * CHUNK + 1}–${Math.min(n, (i + 1) * CHUNK)}` })), onChange: (v) => set({ chunk: Number(v) }) }) : undefined) }]
@@ -755,7 +756,7 @@ function act(raw, el) {
   ;({
     open: () => openShow(Number(x)), day: () => { state.openDays.add(Number(x)); publish() }, more20: () => findShows(true),
     refresh: () => { refreshCal(true); refreshMine(true) }, again: () => refreshShow(id, true).catch(() => {}), reload: () => load(),
-    remind: () => ctx.app.openSettings?.('plugin-settings'),
+    remind: () => ctx.app.openSettings?.(`fplugin:${APP.id}`),
     mark: () => mark(id, Number(x)), track: () => edit(core.setStatus(showOf(id), x, Date.now())).then((r) => { if (r?.after) { remember(infoOf(id) || showOf(id)); keepCover(id) } }),
     finish: () => edit(core.setStatus(showOf(id), 'done', Date.now())), bell: () => edit(core.setBell(showOf(id), !core.bellOn(core.recOf(state.doc, id)), Date.now())),
     rate: () => rateMenu(el, id), menu: () => moreMenu(el, id),
@@ -816,6 +817,7 @@ async function noteAct(raw, el, root) {
   ])
 }
 /** 整理成智库里的一篇笔记。已经有同名的绝不覆盖，问过才另起名字。 */
+const openNote = (path) => (ctx.app.openNote ? ctx.app.openNote(path) : ctx.app.openFile(path))
 async function toVault(id) {
   const root = ctx.app.vaultRoot?.()
   if (!root || !ctx.app.workFolder) return toast(L('先打开一个智库，笔记要存在里面。', 'Open a vault first. The note is saved there.'), { level: 'warning' })
@@ -833,11 +835,11 @@ async function toVault(id) {
   const free = async () => { for (let n = 2; n < 1000; n++) if (await create(pathOf(n))) return pathOf(n); throw new Error('no free name') }
   const failed = () => toast(L('笔记没有写成，智库里没有多出文件。', "The note couldn't be written. No file was added."), { level: 'error' })
   try {
-    if (await create(pathOf(1))) return ctx.app.openFile(pathOf(1))
+    if (await create(pathOf(1))) return openNote(pathOf(1))
   } catch { return failed() }
   ctx.ui.openDialog({
     title: L(`已经有一篇《${base}》了`, `"${base}" already exists`), body: L('不会覆盖它，里面可能有你后来写的字。可以另存一篇新的。', "It won't be overwritten, since you may have written in it. You can save a new one instead."),
-    actions: [{ label: L('取消', 'Cancel') }, { label: L('打开原来那篇', 'Open existing'), run: () => ctx.app.openFile(pathOf(1)) }, { label: L('另存一篇', 'Save a new one'), primary: true, async run() { try { ctx.app.openFile(await free()) } catch { failed() } } }],
+    actions: [{ label: L('取消', 'Cancel') }, { label: L('打开原来那篇', 'Open existing'), run: () => openNote(pathOf(1)) }, { label: L('另存一篇', 'Save a new one'), primary: true, async run() { try { openNote(await free()) } catch { failed() } } }],
   })
 }
 
@@ -899,7 +901,7 @@ const CSS_TEXT = `
 .ffl-card,.ffl-line,.ffl-ib,.ffl-ck{border:0;background:none;padding:0;color:inherit;cursor:pointer;text-align:left}
 .ffl :focus-visible{outline:var(--focus-ring) solid var(--accent-ink);outline-offset:1px}
 .ffl-ib{display:grid;place-items:center;width:28px;height:28px;border-radius:var(--radius-sm);color:var(--text-muted);flex:none}.ffl-ib:hover{background:var(--overlay-medium)}
-.ffl-head{display:flex;align-items:center;gap:10px;min-height:32px;margin-bottom:14px}.ffl-head>b{font-weight:600}
+.ffl-head{display:flex;align-items:center;gap:10px;min-height:32px;margin-bottom:14px}.ffl-head>b{font-weight:600;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ffl-head>:not(b){flex-shrink:0}.ffl-head>.ffl-sp{flex-shrink:1}
 .ffl-bar{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 12px;min-height:40px;border-radius:var(--radius-md);background:var(--overlay-light);margin-bottom:12px;color:var(--text-muted)}.ffl-bar>span{flex:1}
 .ffl .btn{white-space:nowrap;flex:none}
 .ffl-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}

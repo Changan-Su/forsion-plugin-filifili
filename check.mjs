@@ -86,6 +86,10 @@ T('接口总数不对：当接口变了，不当成取全了，也不一直翻',
   const page = (total, n = 50) => ({ data: Array.from({ length: n }, (_, i) => ({ type: 0, sort: i + 1, ep: i + 1 })), total }), run = async (body) => { let n = 0; const c = core.client(async () => { n++; return { ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify(body) } }, { sleep: async () => {} }); for (const f of [() => c.episodes(1), () => c.collections('u')]) await A.rejects(f(), (e) => e.code === 'changed'); return n }
   for (const t of [undefined, 0, -1, 1.5, '50', 10, 1e9]) A.equal(await run(page(t)), 2, String(t)); await run(page(500, 0))
 })
+T('分集还在取的时候，没看过的集不让点；取不到就照样能点', async () => {
+  const b = world(), h = makeHost(b, { data: seed({ 1: REC('doing', 3) }) }), p = await h.open(); p.state.busy.add(1); p.state.id = 1; p.state.page = 'detail'; const info = p.infoOf(1), list = info.list, off = () => (p.detailPage().find((x) => x.k === 'eps').html.match(/ disabled/g) || []).length
+  A.equal(off(), 2, '取到了，只挡没播的'); delete info.list; A.equal(off(), 9); p.state.busy.delete(1); A.equal(off(), 0); info.list = list
+})
 T('时间表没取成：不会每次巡查都重试；停用之后不再发请求', async () => {
   const b = world(); b.offline = true; const h = makeHost(b, { now: at('12:00') }), p = await h.open(); p.tick(); await h.idle(p); const n = b.calls.length; for (let i = 0; i < 5; i++) { p.tick(); await h.idle(p) } A.equal(b.calls.length, n); h.now = at('12:04'); p.tick(); await h.idle(p); A.equal(b.calls.length, n + 1)
   b.offline = false; p.stop(); await p.refreshShow(1, true).catch(() => {}); A.equal(b.calls.length, n + 1)

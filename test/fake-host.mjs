@@ -38,7 +38,7 @@ export function makeHost(b, o = {}) {
         list: async (d) => [...h.files.keys()].filter((k) => k.startsWith(`${d}/`)).map((k) => ({ name: k.slice(d.length + 1) })), url: (p) => `asset:${p}`,
       },
       app: {
-        vaultRoot: () => h.root, vaultKind: 'local', workFolder: () => `Plugins/${APP.id}`, openFile: (p) => h.opened.push(p), openSettings() {},
+        vaultRoot: () => h.root, vaultKind: 'local', workFolder: () => `Plugins/${APP.id}`, openFile: (p) => h.opened.push(p), openNote: (p) => h.opened.push(p), openSettings() {},
         stat: async (p) => { if (h.statFails) throw new Error('EIO'); return h.vault.has(p) ? { kind: 'file' } : null }, readFile: async (p) => h.vault.get(p) ?? null,
         writeFile: async (p, t) => void h.vault.set(p, t),
         writeFileScoped: async (p, t, root, { create } = {}) => { if (root !== h.root) throw new Error('stale'); h.beforeCreate?.(p); if (create && h.vault.has(p)) return false; h.vault.set(p, t); return true },
@@ -51,7 +51,7 @@ export function makeHost(b, o = {}) {
     // 插件里的等待按 1/100 走，每半分钟那一眼由测试自己调
     const st = (f, ms = 0) => real(f, ms / 100)
     const D = class extends Date { constructor(...a) { a.length ? super(...a) : super(h.now ?? Date.now()) } static now() { return h.now ?? Date.now() } }
-    const src = SRC.replace(/\nreturn \(\) => \{ off\.abort/, '\nctx.probe = { state, change, edit, load, mark, removeShow, toVault, refreshMine, refreshShow, refreshCal, importDialog, openShow, infoOf, remind, tick, boot, titleOf }$&')
+    const src = SRC.replace(/\nreturn \(\) => \{ off\.abort/, '\nctx.probe = { detailPage, state, change, edit, load, mark, removeShow, toVault, refreshMine, refreshShow, refreshCal, importDialog, openShow, infoOf, remind, tick, boot, titleOf }$&')
     const dispose = new Function('ctx', 'setTimeout', 'setInterval', 'clearInterval', 'localStorage', 'navigator', 'document', 'window', 'location', 'fetch', 'Date', src)(ctx, st, () => 0, () => {}, localStorage, { locks: h.locks }, doc, win, { search }, (...a) => b.fetch(...a), D)
     return { ctx, win, doc, ...ctx.probe, stop: () => { dead = true; h.wins.delete(win); dispose() } }
   }

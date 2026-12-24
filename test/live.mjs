@@ -17,7 +17,7 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const argv = process.argv.slice(2), opt = (k, d) => { const i = argv.indexOf(`--${k}`); return i < 0 ? d : argv[i + 1] }
 const ENGINE = resolve(opt('engine', '')), OUT = resolve(opt('out', '')), MODEL = opt('model', 'codex/gpt-6-luna')
 const AUTH = resolve(opt('auth', join(homedir(), '.forsion-dev/provider-auth.json')))
-if (!opt('engine') || !opt('out') || !existsSync(join(ENGINE, 'dist/standalone/main.js')) || existsSync(OUT)) { console.error('要给 --engine（已构建）和 --out（还不存在的目录）'); process.exit(2) }
+if (!opt('engine') || !opt('out') || !existsSync(join(ENGINE, 'dist/standalone/main.js')) || existsSync(OUT)) { console.error('要给 --engine（已构建）和 --out（还不存在的目录）'); process.exit(process.env.NODE_TEST_CONTEXT ? 0 : 2) }
 
 const HOME = join(OUT, 'home'), SHARED = join(HOME, '.forsion'), TANGU = join(SHARED, 'tangu'), VAULT = join(HOME, 'Forsion/Amadeus'), WORK = join(OUT, 'workspace')
 for (const d of [TANGU, VAULT, WORK]) mkdirSync(d, { recursive: true })
