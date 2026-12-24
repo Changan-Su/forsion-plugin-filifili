@@ -14,7 +14,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { APP, core, makeBangumi, makeHost, real, sleep } from './test/fake-host.mjs'
-import { aired as toolAired, answer, load as toolLoad, TOOL } from './tangu-plugins/anime-shelf-tools/dist/index.mjs'
+import { aired as toolAired, answer, load as toolLoad, TOOL } from './tangu-plugins/filifili-tools/dist/index.mjs'
 import { APP as NAMES, files } from './rename.mjs'
 
 const only = process.argv[2], all = [], T = (n, f) => all.push([n, f])
@@ -213,10 +213,10 @@ T('时间写法和文件名', () => {
 })
 T('名字和 ID 只出现在点名的文件里，处处一致；包里没有示例数据', () => {
   const root = import.meta.dirname, rel = files().map((p) => p.slice(root.length + 1).replaceAll('\\', '/')), text = (p) => readFileSync(join(root, p), 'utf8')
-  A.deepEqual(NAMES, APP); const m = JSON.parse(text('manifest.json')); A.deepEqual([m.id, m.name, m.nameEn, m.syncData], [APP.id, APP.zh, APP.en, true]); A.equal(TOOL, `${APP.id.replace(/-/g, '_')}_list`)
-  const space = JSON.parse(text(`spaces/${APP.id}/space.json`)); A.deepEqual([space.id, space.name], [APP.id, { zh: APP.zh, en: APP.en }]); A.equal(JSON.parse(text(`tangu-plugins/${APP.id}-tools/tangu-plugin.json`)).id, `${APP.id}-tools`)
+  A.deepEqual(NAMES, APP); const m = JSON.parse(text('manifest.json')); A.deepEqual([m.id, m.name, m.nameEn, m.syncData], [APP.id, APP.name, APP.name, true]); A.equal(TOOL, `${APP.id.replace(/-/g, '_')}_list`)
+  const space = JSON.parse(text(`spaces/${APP.id}/space.json`)); A.deepEqual([space.id, space.name], [APP.id, { zh: APP.name, en: APP.name }]); A.equal(JSON.parse(text(`tangu-plugins/${APP.id}-tools/tangu-plugin.json`)).id, `${APP.id}-tools`)
   const main = text('main.js').split('\n').filter((l) => !l.startsWith('const APP =')).join('\n'); for (const w of Object.values(APP)) A.ok(!main.includes(w), `main.js 里散写了 ${w}`)
-  const may = /^(manifest\.json|main\.js|README\.md|CHANGELOG\.md|install\.sh|check\.mjs|spaces\/.*|tangu-plugins\/.*|test\/(ui\.cjs|live\.mjs))$/; for (const p of rel) if (new RegExp(`${APP.id}|${APP.zh}|${APP.en}`).test(text(p))) A.match(p, may)
+  const may = /^(manifest\.json|main\.js|README\.md|CHANGELOG\.md|install\.sh|check\.mjs|spaces\/.*|tangu-plugins\/.*|test\/(ui\.cjs|live\.mjs))$/; for (const p of rel) if (new RegExp(`${APP.id}|${APP.name}`).test(text(p))) A.match(p, may)
   A.match(text('CHANGELOG.md'), new RegExp(`^## ${m.version.replaceAll('.', '\\.')} `, 'm'))
 })
 

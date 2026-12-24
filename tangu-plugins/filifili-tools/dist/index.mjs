@@ -4,7 +4,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-const APP = { id: 'anime-shelf', zh: '番架', en: 'Anime Shelf' }
+const APP = { id: 'filifili', name: 'Filifili' }
 export const TOOL = `${APP.id.replace(/-/g, '_')}_list`
 const STATUS = ['doing', 'wish', 'done', 'hold', 'drop']
 const MAX = 60, NOTE_CHARS = 6000
@@ -13,16 +13,16 @@ const error = (code, message) => JSON.stringify({ ok: false, error: code, messag
 const day = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 export async function load(dir) {
-  if (!dir) return { error: error('NO_DATA_FOLDER', `This Forsion is too old for ${APP.en} to share its data with you. Tell the user to update Forsion.`) }
+  if (!dir) return { error: error('NO_DATA_FOLDER', `This Forsion is too old for ${APP.name} to share its data with you. Tell the user to update Forsion.`) }
   let text
   try { text = await readFile(join(dir, 'agent', 'list.json'), 'utf8') } catch (e) {
     return { error: e?.code === 'ENOENT'
-      ? error('NOT_READY', `${APP.en} has not shared its list yet. Ask the user to open ${APP.en} in Forsion once, then try again. This does not mean the list is empty.`)
+      ? error('NOT_READY', `${APP.name} has not shared its list yet. Ask the user to open it in Forsion once, then try again. This does not mean the list is empty.`)
       : error('UNREADABLE', `The shared list could not be read (${e?.code || 'unknown'}). This does not mean the list is empty.`) }
   }
   let snap
   try { snap = JSON.parse(text) } catch { return { error: error('DAMAGED', 'The shared list is damaged. Ask the user to restart Forsion. This does not mean the list is empty.') } }
-  if (snap?.error) return { error: error('PLUGIN_CANNOT_READ', `${APP.en} itself cannot read the user's saved list right now (${snap.error}, as of ${snap.writtenAt}). Tell the user to open ${APP.en}, which explains what to do. This does not mean the list is empty.`) }
+  if (snap?.error) return { error: error('PLUGIN_CANNOT_READ', `${APP.name} itself cannot read the user's saved list right now (${snap.error}, as of ${snap.writtenAt}). Tell the user to open it, which explains what to do. This does not mean the list is empty.`) }
   if (snap?.schema !== 1 || !Array.isArray(snap.shows) || !Array.isArray(snap.notes)) return { error: error('UNKNOWN_FORMAT', 'The shared list is in a format this tool does not know. Ask the user to restart Forsion. This does not mean the list is empty.') }
   return { snap }
 }
@@ -54,13 +54,13 @@ export function answer(snap, args = {}, now = new Date()) {
   })
 }
 
-const DESCRIPTION = `Read the user's anime watch list from the ${APP.en} (${APP.zh}) plugin: what they are watching, plan to watch or have finished, how far they got, how many episodes have aired, their own ratings and their watch notes. Use it whenever the user asks about the anime they follow, their progress, what they have fallen behind on, or their watch notes. Read-only: it cannot change progress or ratings; if the user wants that, tell them to do it in ${APP.en}. Results: "watched" is the last episode the user finished (they have seen 1 to that number). "airedEpisodes" and "unwatchedAired" are null when unknown: say so instead of guessing. "rating" is the user's own score out of 10, "bangumiScore" is the public one. Notes are the user's own words. "ok": false means the list could not be read: report the message, never say the list is empty. When "remaining" is above 0, call again with a larger offset before you summarise.`
+const DESCRIPTION = `Read the user's anime watch list from the ${APP.name} plugin: what they are watching, plan to watch or have finished, how far they got, how many episodes have aired, their own ratings and their watch notes. Use it whenever the user asks about the anime they follow, their progress, what they have fallen behind on, or their watch notes. Read-only: it cannot change progress or ratings; if the user wants that, tell them to do it in ${APP.name}. Results: "watched" is the last episode the user finished (they have seen 1 to that number). "airedEpisodes" and "unwatchedAired" are null when unknown: say so instead of guessing. "rating" is the user's own score out of 10, "bangumiScore" is the public one. Notes are the user's own words. "ok": false means the list could not be read: report the message, never say the list is empty. When "remaining" is above 0, call again with a larger offset before you summarise.`
 
 export default {
   activate(ctx) {
-    const id = 'anime-shelf-tools', store = ctx.sdk.pluginStore, dir = ctx.paths.bundleDataDir
+    const id = 'filifili-tools', store = ctx.sdk.pluginStore, dir = ctx.paths.bundleDataDir
     ctx.registerPlugin({
-      id, name: `${APP.zh}工具`, nameEn: `${APP.en} tools`,
+      id, name: `${APP.name} 工具`, nameEn: `${APP.name} tools`,
       description: '一个只读工具：查在追的番、进度、评分和观看笔记。', descriptionEn: 'One read-only tool: the shows you follow, progress, ratings and watch notes.',
       scopes: ['global'], defaultEnabled: true,
       toolProvider: {

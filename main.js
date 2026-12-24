@@ -12,7 +12,7 @@
  */
 
 // 名字和 ID 只在这一行定。改名用 `node rename.mjs`，它会把清单、Space、工具和说明一起换掉。
-const APP = { id: 'anime-shelf', zh: '番架', en: 'Anime Shelf' }
+const APP = { id: 'filifili', name: 'Filifili' }
 
 const core = (() => {
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -308,7 +308,6 @@ const core = (() => {
 
 /* @@HOST */
 const L = (zh, en) => (ctx.getLocale?.() === 'en' ? en : zh)
-const name = () => L(APP.zh, APP.en)
 const off = new AbortController()
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const KEY = (k) => `plugin.${APP.id}.${k}`
@@ -378,7 +377,7 @@ const errText = (e) => ({
   unreadable: () => L('你的追番记录读不出来，所以先停住，没有改动它。重启 Forsion 再试。', "Your list can't be read, so nothing was changed. Restart Forsion and try again."),
   restart: () => L('追番记录刚才读不出来过。为了不盖掉它，重启 Forsion 之后才能改。', "Your list couldn't be read earlier. To avoid overwriting it, restart Forsion before making changes."),
   damaged: () => L('你的追番记录格式不对，所以先停住，没有改动它。', "Your list is in an unexpected format, so nothing was changed."),
-  newer: () => L(`你的追番记录来自更新版本的${APP.zh}，更新插件后再用。`, `Your list was saved by a newer version of ${APP.en}. Update the plugin to use it.`),
+  newer: () => L(`你的追番记录来自更新版本的${APP.name}，更新插件后再用。`, `Your list was saved by a newer version of ${APP.name}. Update the plugin to use it.`),
   'read-failed': () => L('你的追番记录暂时读不到，没有改动它。', "Your list can't be read right now. Nothing was changed."),
   'no-storage': () => L('这个版本的 Forsion 存不了追番记录。', "This version of Forsion can't store your list."),
   'save-failed': () => L('没有存上，再试一次。', "That wasn't saved. Try again."),
@@ -739,7 +738,7 @@ function moreMenu(el, id) {
   const t = titleOf(id), listed = state.doc && core.recOf(state.doc, id)
   ctx.ui.contextMenu({ anchor: el, align: 'end' }, [
     { label: L('观看笔记', 'Watch notes'), icon: 'notebook-pen', run: () => openNotes() },
-    ...(ctx.tangu?.startChat ? [{ label: L('问 Tangu', 'Ask Tangu'), icon: 'bot', async run() { const r = await ctx.tangu.startChat({ prompt: L(`看看${APP.zh}里《${t}》的进度和观看笔记，帮我整理一下。`, `Look at my progress and watch notes for "${t}" in ${APP.en} and sum them up.`) }); if (r && r.ok === false) toast(L('没能打开对话。', "The chat couldn't be opened."), { level: 'error' }) } }] : []),
+    ...(ctx.tangu?.startChat ? [{ label: L('问 Tangu', 'Ask Tangu'), icon: 'bot', async run() { const r = await ctx.tangu.startChat({ prompt: L(`看看${APP.name}里《${t}》的进度和观看笔记，帮我整理一下。`, `Look at my progress and watch notes for "${t}" in ${APP.name} and sum them up.`) }); if (r && r.ok === false) toast(L('没能打开对话。', "The chat couldn't be opened."), { level: 'error' }) } }] : []),
     { label: L('在 Bangumi 打开', 'Open on Bangumi'), icon: 'external-link', run: () => window.open(`https://bgm.tv/subject/${id}`, '_blank', 'noopener') },
     { label: L('更新资料', 'Refresh details'), icon: 'refresh', run: () => refreshShow(id, true).catch((e) => toast(errText(e), { level: 'warning', key: 'error' })) },
     ...(listed ? [{ separator: true }, { label: L('移出列表', 'Remove from list'), icon: 'trash', danger: true, run: () => removeShow(id) }] : []),
@@ -951,7 +950,7 @@ function mountPage(kind, el, draw, onAct) {
 }
 ctx.addStyle?.(CSS_TEXT)
 ctx.registerView({
-  id: 'main', title: { zh: APP.zh, en: APP.en }, icon: 'video', singleton: true, workspaceSource: 'list',
+  id: 'main', title: APP.name, icon: 'video', singleton: true, workspaceSource: 'list',
   mount(el) {
     wake()
     const v = mountPage('main', el, () => (state.page === 'detail' ? [`detail:${state.id}`, detailPage()] : state.page === 'catalog' ? ['catalog', catalogPage()] : ['week', weekPage()]), act)
@@ -970,7 +969,7 @@ ctx.registerView({
   },
 })
 ctx.registerListSource?.({
-  id: 'list', title: { zh: APP.zh, en: APP.en }, search: true,
+  id: 'list', title: APP.name, search: true,
   subscribe(cb) { wake(); subs.add(cb); return () => subs.delete(cb) },
   activeKey: () => (state.page === 'detail' ? String(state.id) : state.page),
   open(it) { if (it.key === 'week' || it.key === 'catalog') set({ page: it.key }); else openShow(Number(it.key)); ctx.openView('main') },
@@ -994,7 +993,7 @@ ctx.registerListSource?.({
   },
 })
 ctx.registerSettingsPage?.({
-  title: name, keywords: 'anime bangumi bgm 追番 番剧 提醒 导入 reminder import',
+  title: APP.name, keywords: 'anime bangumi bgm 追番 番剧 提醒 导入 reminder import',
   mount(page) {
     let user = ''
     const save = (k) => async (v) => { if (!(await edit(core.setPref(k, v)))) throw new Error('not saved') }
@@ -1018,9 +1017,9 @@ ctx.registerSettingsPage?.({
   },
 })
 const go = (page) => { set({ page }); ctx.openView('main') }
-ctx.registerCommand({ id: `${APP.id}.open`, title: () => L(`${APP.zh}：时间表`, `${APP.en}: Schedule`), run: () => go('week') })
-ctx.registerCommand({ id: `${APP.id}.catalog`, title: () => L(`${APP.zh}：目录`, `${APP.en}: Catalog`), run: () => go('catalog') })
-ctx.registerCommand({ id: `${APP.id}.import`, title: () => L(`${APP.zh}：从 Bangumi 导入`, `${APP.en}: Import from Bangumi`), run: () => importDialog() })
+ctx.registerCommand({ id: `${APP.id}.open`, title: () => L(`${APP.name}：时间表`, `${APP.name}: Schedule`), run: () => go('week') })
+ctx.registerCommand({ id: `${APP.id}.catalog`, title: () => L(`${APP.name}：目录`, `${APP.name}: Catalog`), run: () => go('catalog') })
+ctx.registerCommand({ id: `${APP.id}.import`, title: () => L(`${APP.name}：从 Bangumi 导入`, `${APP.name}: Import from Bangumi`), run: () => importDialog() })
 
 const boot = Promise.all([loadCache(), load()]).then(publish)
 const offLocale = ctx.subscribeLocale?.(() => publish())

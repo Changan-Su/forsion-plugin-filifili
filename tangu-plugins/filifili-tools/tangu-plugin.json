@@ -1,6 +1,6 @@
 {
-  "id": "anime-shelf-tools",
-  "name": "番架工具",
+  "id": "filifili-tools",
+  "name": "Filifili 工具",
   "version": "0.1.0",
   "apiVersion": 1,
   "entry": "dist/index.mjs",
