@@ -542,11 +542,11 @@ const showOf = (id) => { const x = infoOf(id) || (state.doc && core.recOf(state.
 
 // ── 画界面 ─────────────────────────────────────────────────────────────────
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
-const ic = (n, size = 15) => `<i class="ans-ic" data-ic="${n}" data-size="${size}"></i>`
+const ic = (n, size = 15) => `<i class="ffl-ic" data-ic="${n}" data-size="${size}"></i>`
 const btn = (act, label, icon = '', cls = 'ghost') => `<button type="button" class="btn sm ${cls}" data-act="${esc(act)}">${icon ? ic(icon, 14) : ''}<span>${esc(label)}</span></button>`
-const ib = (act, icon, tip) => `<button type="button" class="ans-ib" data-act="${esc(act)}" aria-label="${esc(tip)}" data-tip="${esc(tip)}">${ic(icon, 16)}</button>`
-const cov = (id, cls = '') => { const u = coverUrl(id); return `<span class="ans-cv ${cls}">${u ? `<img src="${esc(u)}" alt="" loading="lazy" decoding="async">` : ic('video', 22)}</span>` }
-const bar = (text, act) => `<div class="ans-bar">${ic('info')}<span>${esc(text)}</span>${act || ''}</div>`
+const ib = (act, icon, tip) => `<button type="button" class="ffl-ib" data-act="${esc(act)}" aria-label="${esc(tip)}" data-tip="${esc(tip)}">${ic(icon, 16)}</button>`
+const cov = (id, cls = '') => { const u = coverUrl(id); return `<span class="ffl-cv ${cls}">${u ? `<img src="${esc(u)}" alt="" loading="lazy" decoding="async">` : ic('video', 22)}</span>` }
+const bar = (text, act) => `<div class="ffl-bar">${ic('info')}<span>${esc(text)}</span>${act || ''}</div>`
 
 /**
  * 按段画：每段的 HTML 没变就不动它，所以输入框、滚动位置和拓展插进来的东西都留得住。
@@ -563,7 +563,7 @@ function pane(root) {
       let prev = null
       for (const s of list) {
         let p = parts.get(s.k)
-        if (!p) { p = { el: document.createElement('div'), sig: null }; p.el.className = s.cls || 'ans-part'; parts.set(s.k, p); prev ? prev.after(p.el) : root.prepend(p.el) }
+        if (!p) { p = { el: document.createElement('div'), sig: null }; p.el.className = s.cls || 'ffl-part'; parts.set(s.k, p); prev ? prev.after(p.el) : root.prepend(p.el) }
         prev = p.el
         for (const [a, v] of Object.entries(s.attrs || {})) if (p.el.getAttribute(a) !== String(v)) p.el.setAttribute(a, v)
         const sig = `${s.html ?? ''}\n${s.sig ?? ''}`
@@ -581,50 +581,50 @@ function pane(root) {
   }
 }
 const control = (el, o) => { const h = ctx.ui.mountControl(el, o); return () => h.dispose() }
-const emptyPart = (k, o) => ({ k, cls: 'ans-empty', html: '<div></div>', sig: JSON.stringify([L(1, 2), o.title, o.line, o.action?.label, o.secondary?.label]), live: (el) => { const h = ctx.ui.mountEmptyState(el.firstChild, o); return () => h.dispose() } })
+const emptyPart = (k, o) => ({ k, cls: 'ffl-empty', html: '<div></div>', sig: JSON.stringify([L(1, 2), o.title, o.line, o.action?.label, o.secondary?.label]), live: (el) => { const h = ctx.ui.mountEmptyState(el.firstChild, o); return () => h.dispose() } })
 const savedAt = () => { const d = new Date(state.calAt), hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; return core.dayOf(d) === state.day ? L(`今天 ${hm}`, `${hm} today`) : dateText(core.dayOf(d)) }
 /** 记录读不出来时每一页顶上都说明，绝不画成「还没有在追的番」。 */
 const blockedPart = () => (state.blocked ? [{ k: 'blocked', html: bar(errText({ code: state.blocked }), state.blocked === 'restart' ? '' : btn('reload', L('再读一次', 'Read again'))) }] : [])
-const skeleton = (n, cls) => `<div class="${cls}">${'<div><i class="ans-sk ans-skc"></i><i class="ans-sk ans-skt"></i></div>'.repeat(n)}</div>`
+const skeleton = (n, cls) => `<div class="${cls}">${'<div><i class="ffl-sk ffl-skc"></i><i class="ffl-sk ffl-skt"></i></div>'.repeat(n)}</div>`
 
 function weekPage() {
   const mine = state.scope === 'mine', doc = state.doc
   const head = {
-    k: 'head', cls: 'ans-head', sig: `${state.scope}${L(1, 2)}${state.nonce}`,
-    html: `<div class="ans-seg"></div><b>${esc(L(`${seasonText(core.seasonOf(state.day)).replace(' ', ' 年')}番`, seasonText(core.seasonOf(state.day))))}</b><span class="ans-sp"></span>${ib('remind', 'bell', L('更新提醒', 'Reminders'))}${ib('refresh', 'refresh', L('刷新', 'Refresh'))}`,
+    k: 'head', cls: 'ffl-head', sig: `${state.scope}${L(1, 2)}${state.nonce}`,
+    html: `<div class="ffl-seg"></div><b>${esc(L(`${seasonText(core.seasonOf(state.day)).replace(' ', ' 年')}番`, seasonText(core.seasonOf(state.day))))}</b><span class="ffl-sp"></span>${ib('remind', 'bell', L('更新提醒', 'Reminders'))}${ib('refresh', 'refresh', L('刷新', 'Refresh'))}`,
     live: (el) => control(el.firstChild, { type: 'segmented', value: state.scope, label: L('范围', 'Range'), options: [{ value: 'mine', label: L('我追的', 'Mine') }, { value: 'all', label: L('全部', 'All') }], onChange: (v) => set({ scope: v }) }),
   }
   const warn = state.calErr && state.cal ? [{ k: 'warn', html: bar(`${errText(state.calErr)}${L(`下面是${savedAt()}存下的时间表。`, ` Showing the schedule saved ${savedAt()}.`)}`, btn('refresh', L('重试', 'Retry'))) }] : []
   const top = [head, ...blockedPart(), ...warn]
-  if (!state.ready) return [head, { k: 'grid', html: skeleton(7, 'ans-week') }]
+  if (!state.ready) return [head, { k: 'grid', html: skeleton(7, 'ffl-week') }]
   if (mine && !doc) return top
   if (mine && !core.listed(doc).length) return [...top, emptyPart('empty', {
     icon: 'video', title: L('还没有在追的番', 'Nothing on your list yet'), line: L('从目录里挑一部，这里会按星期排好它的更新。', 'Pick a show from the catalog and its new episodes line up here by weekday.'),
     action: { label: L('去目录', 'Open catalog'), run: () => set({ page: 'catalog' }) }, secondary: { label: L('从 Bangumi 导入', 'Import from Bangumi'), run: () => importDialog() },
   })]
-  if (!state.cal && !mine) return [...top, state.calErr ? emptyPart('empty', { icon: 'cloud', title: errText(state.calErr), line: L('时间表要联网才能取。你追的番和进度都在本机，不受影响。', 'The schedule needs a connection. Your list and progress are on this device and still work.'), action: { label: L('重试', 'Retry'), run: () => act('refresh') } }) : { k: 'grid', html: skeleton(14, 'ans-week') }]
+  if (!state.cal && !mine) return [...top, state.calErr ? emptyPart('empty', { icon: 'cloud', title: errText(state.calErr), line: L('时间表要联网才能取。你追的番和进度都在本机，不受影响。', 'The schedule needs a connection. Your list and progress are on this device and still work.'), action: { label: L('重试', 'Retry'), run: () => act('refresh') } }) : { k: 'grid', html: skeleton(14, 'ffl-week') }]
   const cols = core.myWeek(doc || core.blank(), infoOf, state.cal, state.day)
   if (mine && !cols.some((c) => c.items.length)) {
-    if (state.busy.size || state.calBusy || mineRun) return [...top, { k: 'grid', html: skeleton(7, 'ans-week') }]
+    if (state.busy.size || state.calBusy || mineRun) return [...top, { k: 'grid', html: skeleton(7, 'ffl-week') }]
     return [...top, emptyPart('empty', { icon: 'calendar-days', title: L('这一周没有你追的番更新', 'None of your shows air this week'), line: L('左边是你的全部番剧。', 'Your whole list is on the left.'), action: { label: L('看全部时间表', 'See the full schedule'), run: () => set({ scope: 'all' }) } })]
   }
   const card = ({ id, n }, day) => {
     const info = infoOf(id), rec = core.recOf(doc, id), seenIt = n && core.progress(rec) >= n, left = n ? n - core.progress(rec) : 0
-    const st = day > state.day ? (n ? esc(epText(info, n)) : '') : !n ? '' : seenIt ? `${ic('check', 13)}${esc(epText(info, n))}` : `<b class="ans-due">${esc(left > 1 ? L(`差 ${left} 集`, `${left} behind`) : epText(info, n))}</b>`
-    return `<button type="button" class="ans-card" data-act="open:${id}">${cov(id)}<b>${esc(titleOf(id))}</b><small>${st || '&nbsp;'}</small></button>`
+    const st = day > state.day ? (n ? esc(epText(info, n)) : '') : !n ? '' : seenIt ? `${ic('check', 13)}${esc(epText(info, n))}` : `<b class="ffl-due">${esc(left > 1 ? L(`差 ${left} 集`, `${left} behind`) : epText(info, n))}</b>`
+    return `<button type="button" class="ffl-card" data-act="open:${id}">${cov(id)}<b>${esc(titleOf(id))}</b><small>${st || '&nbsp;'}</small></button>`
   }
-  const plain = (s) => `<button type="button" class="ans-card" data-act="open:${s.id}">${cov(s.id)}<b>${esc(titleOf(s.id))}</b><small>${s.score ? esc(s.score.toFixed(1)) : '&nbsp;'}</small></button>`
+  const plain = (s) => `<button type="button" class="ffl-card" data-act="open:${s.id}">${cov(s.id)}<b>${esc(titleOf(s.id))}</b><small>${s.score ? esc(s.score.toFixed(1)) : '&nbsp;'}</small></button>`
   const html = cols.map((c, i) => {
     const own = c.items.map((x) => card(x, c.day)).join('')
     let rest = ''
     if (!mine) {
       const ids = new Set(c.items.map((x) => x.id)), others = (state.cal?.[i + 1] || []).filter((s) => !ids.has(s.id)), big = Math.max(0, 2 - c.items.length)
       const open = state.openDays.has(i), lines = open ? others.slice(big) : others.slice(big, big + 4), hidden = others.length - big - lines.length
-      rest = others.slice(0, big).map(plain).join('') + lines.map((s) => `<button type="button" class="ans-line" data-act="open:${s.id}">${esc(titleOf(s.id))}</button>`).join('') + (hidden > 0 ? `<button type="button" class="ans-line ans-faint" data-act="day:${i}">${esc(L(`另外 ${hidden} 部`, `${hidden} more`))}</button>` : '')
+      rest = others.slice(0, big).map(plain).join('') + lines.map((s) => `<button type="button" class="ffl-line" data-act="open:${s.id}">${esc(titleOf(s.id))}</button>`).join('') + (hidden > 0 ? `<button type="button" class="ffl-line ffl-faint" data-act="day:${i}">${esc(L(`另外 ${hidden} 部`, `${hidden} more`))}</button>` : '')
     }
-    return `<div class="ans-col${c.day === state.day ? ' ans-on' : ''}"${c.day === state.day ? ' aria-current="date"' : ''}><div class="ans-day"><span>${esc(dow(i + 1))}</span><b>${Number(c.day.slice(8))}</b></div><div class="ans-items">${own}${rest}</div></div>`
+    return `<div class="ffl-col${c.day === state.day ? ' ffl-on' : ''}"${c.day === state.day ? ' aria-current="date"' : ''}><div class="ffl-day"><span>${esc(dow(i + 1))}</span><b>${Number(c.day.slice(8))}</b></div><div class="ffl-items">${own}${rest}</div></div>`
   }).join('')
-  return [...top, { k: 'grid', html: `<div class="ans-week">${html}</div>` }]
+  return [...top, { k: 'grid', html: `<div class="ffl-week">${html}</div>` }]
 }
 
 // 类型用 Bangumi 的公共标签，界面写双语，请求里用中文
@@ -647,37 +647,37 @@ function catalogPage() {
   if (c.phase === 'idle') { c.phase = 'load'; queueMicrotask(() => findShows()) }
   const seasons = Array.from({ length: 26 }, (_, i) => core.shiftSeason(now, 1 - i))
   const pick = (k) => (v) => { state.cat[k] = v; findShows() }
-  const find = { k: 'find', cls: 'ans-find', sig: L(1, 2), html: `<label class="ans-search">${ic('search')}<input data-in="q" type="search" value="" placeholder="${esc(L('搜番名、原名', 'Search titles'))}" aria-label="${esc(L('搜番名、原名', 'Search titles'))}"></label>`, live: (el) => { el.querySelector('input').value = state.cat.q } }
-  const tools = q ? { k: 'tools', cls: 'ans-tools', html: `<small>${esc(c.phase === 'load' ? L('正在搜…', 'Searching…') : L(`全站找到 ${c.total} 部`, `${c.total} found`))}</small>` } : {
-    k: 'tools', cls: 'ans-tools', sig: [c.season, c.tag, c.sort, L(1, 2)].join(), html: '<span></span><span></span><span class="ans-sp"></span><span></span>',
+  const find = { k: 'find', cls: 'ffl-find', sig: L(1, 2), html: `<label class="ffl-search">${ic('search')}<input data-in="q" type="search" value="" placeholder="${esc(L('搜番名、原名', 'Search titles'))}" aria-label="${esc(L('搜番名、原名', 'Search titles'))}"></label>`, live: (el) => { el.querySelector('input').value = state.cat.q } }
+  const tools = q ? { k: 'tools', cls: 'ffl-tools', html: `<small>${esc(c.phase === 'load' ? L('正在搜…', 'Searching…') : L(`全站找到 ${c.total} 部`, `${c.total} found`))}</small>` } : {
+    k: 'tools', cls: 'ffl-tools', sig: [c.season, c.tag, c.sort, L(1, 2)].join(), html: '<span></span><span></span><span class="ffl-sp"></span><span></span>',
     live: (el) => { const [a, b, , d] = el.children, offs = [
       control(a, { type: 'select', value: c.season, label: L('季度', 'Season'), options: [...seasons.map((s) => ({ value: s, label: seasonText(s) })), { value: '', label: L('不限时间', 'Any time') }], onChange: pick('season') }),
       control(b, { type: 'select', value: c.tag, label: L('类型', 'Genre'), options: [{ value: '', label: L('全部类型', 'All genres') }, ...TAGS.map(([zh, en]) => ({ value: zh, label: L(zh, en) }))], onChange: pick('tag') }),
       control(d, { type: 'select', value: c.sort, label: L('排序', 'Sort'), options: [{ value: 'heat', label: L('按热度', 'By popularity') }, { value: 'rank', label: L('按评分', 'By rating') }], onChange: pick('sort') })]; return () => offs.forEach((f) => f()) },
   }
-  const top = [{ k: 'headgap', cls: 'ans-gap', html: '' }, find, tools, ...blockedPart()]
-  if (c.phase === 'load') return [...top, { k: 'grid', html: skeleton(12, 'ans-grid') }]
+  const top = [{ k: 'headgap', cls: 'ffl-gap', html: '' }, find, tools, ...blockedPart()]
+  if (c.phase === 'load') return [...top, { k: 'grid', html: skeleton(12, 'ffl-grid') }]
   if (c.phase === 'err') return [...top, emptyPart('empty', { icon: 'cloud', title: errText(c.err), line: L('目录要联网才能看。你追的番和进度都在本机，不受影响。', 'The catalog needs a connection. Your list and progress are on this device and still work.'), action: { label: L('重试', 'Retry'), run: () => findShows() } })]
   if (!c.items.length) return [...top, emptyPart('empty', q ? { icon: 'search', title: L(`没有找到「${q}」`, `No results for "${q}"`), line: L('换个译名，或者用原名再搜一次。', 'Try another translation, or search by the original title.'), action: { label: L('清掉搜索', 'Clear search'), run: () => clearSearch() } } : { icon: 'layout-grid', title: L('这里没有番', 'Nothing here'), line: L('换个季度或类型看看。', 'Try another season or genre.') })]
-  const grid = c.items.map((id) => { const x = infoOf(id), rec = state.doc && core.recOf(state.doc, id); return `<button type="button" class="ans-card" data-act="open:${id}">${cov(id)}${rec ? `<em>${esc(ST()[rec.s])}</em>` : ''}<b>${esc(titleOf(id))}</b><small>${[x?.score ? x.score.toFixed(1) : '', x?.eps ? L(`${x.eps} 集`, `${x.eps} ep`) : ''].filter(Boolean).map(esc).join('　') || '&nbsp;'}</small></button>` }).join('')
-  const more = c.next < c.total ? [{ k: 'more', cls: 'ans-more', html: `${c.err ? `<small>${esc(errText(c.err))}</small>` : ''}${c.phase === 'more' ? `<small>${esc(L('正在取…', 'Loading…'))}</small>` : btn('more20', L('再看 20 部', 'Show 20 more'))}` }] : []
-  return [...top, { k: 'grid', html: `<div class="ans-grid">${grid}</div>` }, ...more]
+  const grid = c.items.map((id) => { const x = infoOf(id), rec = state.doc && core.recOf(state.doc, id); return `<button type="button" class="ffl-card" data-act="open:${id}">${cov(id)}${rec ? `<em>${esc(ST()[rec.s])}</em>` : ''}<b>${esc(titleOf(id))}</b><small>${[x?.score ? x.score.toFixed(1) : '', x?.eps ? L(`${x.eps} 集`, `${x.eps} ep`) : ''].filter(Boolean).map(esc).join('　') || '&nbsp;'}</small></button>` }).join('')
+  const more = c.next < c.total ? [{ k: 'more', cls: 'ffl-more', html: `${c.err ? `<small>${esc(errText(c.err))}</small>` : ''}${c.phase === 'more' ? `<small>${esc(L('正在取…', 'Loading…'))}</small>` : btn('more20', L('再看 20 部', 'Show 20 more'))}` }] : []
+  return [...top, { k: 'grid', html: `<div class="ffl-grid">${grid}</div>` }, ...more]
 }
 let typing
-const clearSearch = () => { clearTimeout(typing); state.cat.q = ''; for (const i of document.querySelectorAll('.ans [data-in="q"]')) i.value = ''; findShows() }
+const clearSearch = () => { clearTimeout(typing); state.cat.q = ''; for (const i of document.querySelectorAll('.ffl [data-in="q"]')) i.value = ''; findShows() }
 
 const CHUNK = 100
 function detailPage() {
   const id = state.id, info = infoOf(id), rec = state.doc && core.recOf(state.doc, id), busy = state.busy.has(id), err = state.errs.get(id)
   const p = core.progress(rec), total = core.totalOf(info), aired = core.airedOf(info, state.day), left = core.leftOf(rec, info, state.day), next = core.nextOf(info, state.day), list = info?.list || []
-  if (!info && !rec && !err) return [{ k: 'head', html: `<div class="ans-dh"><span class="ans-cv ans-big ans-sk"></span><div class="ans-di"><i class="ans-sk ans-skt"></i><i class="ans-sk ans-skt"></i></div></div>` }]
+  if (!info && !rec && !err) return [{ k: 'head', html: `<div class="ffl-dh"><span class="ffl-cv ffl-big ffl-sk"></span><div class="ffl-di"><i class="ffl-sk ffl-skt"></i><i class="ffl-sk ffl-skt"></i></div></div>` }]
   const facts = [info?.date ? L(`${dateText(info.date, true)}开播`, `From ${dateText(info.date, true)}`) : '', next ? L(`每${dow(core.weekday(next.day))}`, dow(core.weekday(next.day))) : '', total ? L(`共 ${total} 集`, `${total} episodes`) : info ? L('集数未定', 'Episode count unknown') : ''].filter(Boolean).join(' · ')
   const other = info && titleOf(id) === info.n ? info.o : info?.n
   const head = {
     k: 'head', sig: `${rec?.s}${state.nonce}${L(1, 2)}`,
-    html: `<div class="ans-dh">${cov(id, 'ans-big')}<div class="ans-di"><h2>${esc(titleOf(id))}</h2>${other && other !== titleOf(id) ? `<p class="ans-orig">${esc(other)}</p>` : ''}<p class="ans-mt">${esc(facts)}</p>${info?.score ? `<p class="ans-mt">Bangumi ${esc(info.score.toFixed(1))}　<span>${esc(info.votes ? L(`${info.votes.toLocaleString()} 人评分`, `${info.votes.toLocaleString()} ratings`) : '')}</span></p>` : ''}
-      <div class="ans-row ans-acts">${rec ? '<span class="ans-status"></span>' : btn('track:doing', L('加入在看', 'Start watching'), 'plus', 'primary') + btn('track:wish', L('想看', 'Plan to watch'))}${btn('rate', rec?.r ? L(`我打 ${rec.r} 分`, `My rating ${rec.r}`) : L('打分', 'Rate'), 'star')}${rec ? `<button type="button" class="btn sm ghost" data-act="bell" aria-pressed="${core.bellOn(rec)}">${ic('bell', 14)}<span>${esc(core.bellOn(rec) ? L('更新提醒开', 'Reminders on') : L('提醒我更新', 'Remind me'))}</span></button>` : ''}${ib('menu', 'more', L('更多', 'More'))}</div></div></div>`,
-    live: (el) => { const s = el.querySelector('.ans-status'); return s ? control(s, { type: 'select', value: rec.s, label: L('状态', 'Status'), options: core.STATUS.map((v) => ({ value: v, label: ST()[v] })), onChange: (v) => edit(core.setStatus(showOf(id), v, Date.now())) }) : undefined },
+    html: `<div class="ffl-dh">${cov(id, 'ffl-big')}<div class="ffl-di"><h2>${esc(titleOf(id))}</h2>${other && other !== titleOf(id) ? `<p class="ffl-orig">${esc(other)}</p>` : ''}<p class="ffl-mt">${esc(facts)}</p>${info?.score ? `<p class="ffl-mt">Bangumi ${esc(info.score.toFixed(1))}　<span>${esc(info.votes ? L(`${info.votes.toLocaleString()} 人评分`, `${info.votes.toLocaleString()} ratings`) : '')}</span></p>` : ''}
+      <div class="ffl-row ffl-acts">${rec ? '<span class="ffl-status"></span>' : btn('track:doing', L('加入在看', 'Start watching'), 'plus', 'primary') + btn('track:wish', L('想看', 'Plan to watch'))}${btn('rate', rec?.r ? L(`我打 ${rec.r} 分`, `My rating ${rec.r}`) : L('打分', 'Rate'), 'star')}${rec ? `<button type="button" class="btn sm ghost" data-act="bell" aria-pressed="${core.bellOn(rec)}">${ic('bell', 14)}<span>${esc(core.bellOn(rec) ? L('更新提醒开', 'Reminders on') : L('提醒我更新', 'Remind me'))}</span></button>` : ''}${ib('menu', 'more', L('更多', 'More'))}</div></div></div>`,
+    live: (el) => { const s = el.querySelector('.ffl-status'); return s ? control(s, { type: 'select', value: rec.s, label: L('状态', 'Status'), options: core.STATUS.map((v) => ({ value: v, label: ST()[v] })), onChange: (v) => edit(core.setStatus(showOf(id), v, Date.now())) }) : undefined },
   }
   const notice = info?.gone ? L('Bangumi 上找不到这部番了，下面是上次存下的资料。你的记录还在。', 'This show is no longer on Bangumi. Below is what was saved last time; your record is intact.')
     : err ? `${errText(err)}${info ? L('下面是上次存下的资料，进度照样能改。', ' Showing what was saved last time. You can still change your progress.') : rec ? L('暂时没有这部番的资料，进度照样能改。', ' No details for this show yet. You can still change your progress.') : ''}` : ''
@@ -686,21 +686,21 @@ function detailPage() {
     : left ? L(`看到${at}，还有 ${left} 集没看`, `Watched up to ${at}, ${left} to go`) : next ? L(`看到${at}，下一集${dateText(next.day)}${dow(core.weekday(next.day))}播出`, `Watched up to ${at}. Next one airs ${dow(core.weekday(next.day))}, ${dateText(next.day)}`)
       : total && p >= total ? L(`看到${at}，已经是最后一集`, `Watched up to ${at}, the last one`) : L(`看到${at}`, `Watched up to ${at}`)
   const canNext = rec && rec.s !== 'done' && (left > 0 || (left === null && (!total || p < total)))
-  const prog = rec ? [{ k: 'prog', cls: 'ans-pg', html: `<div><span>${esc(say)}</span>${total ? `<i class="ans-tr"><i style="width:${Math.min(100, ((rec.s === 'done' ? total : p) / total) * 100)}%"></i></i>` : ''}</div>${canNext ? btn(`mark:${p + 1}`, L(`${epText(info, p + 1)}看完了`, `Watched ${epText(info, p + 1)}`), 'check') : rec.s === 'doing' && total && p >= total ? btn('finish', L('标成看过', 'Mark as watched'), 'check') : ''}` }] : []
+  const prog = rec ? [{ k: 'prog', cls: 'ffl-pg', html: `<div><span>${esc(say)}</span>${total ? `<i class="ffl-tr"><i style="width:${Math.min(100, ((rec.s === 'done' ? total : p) / total) * 100)}%"></i></i>` : ''}</div>${canNext ? btn(`mark:${p + 1}`, L(`${epText(info, p + 1)}看完了`, `Watched ${epText(info, p + 1)}`), 'check') : rec.s === 'doing' && total && p >= total ? btn('finish', L('标成看过', 'Mark as watched'), 'check') : ''}` }] : []
   // 给以后的拓展「片源」留的位置：类名和这几个属性是约定，别改名。没人往里插东西时不占地方。
   const nextEp = total ? Math.min(total, p + 1) : p + 1
-  const src = { k: 'src', cls: 'ans-src', attrs: { 'data-show-id': id, 'data-next-episode': nextEp, 'data-next-episode-label': core.epNo(info, nextEp), 'data-title': info?.n || rec?.n || '', 'data-original-title': info?.o || rec?.o || '' } }
+  const src = { k: 'src', cls: 'ffl-src', attrs: { 'data-show-id': id, 'data-next-episode': nextEp, 'data-next-episode-label': core.epNo(info, nextEp), 'data-title': info?.n || rec?.n || '', 'data-original-title': info?.o || rec?.o || '' } }
   const n = Math.max(total, rec?.s === 'done' ? 0 : p), chunks = n > CHUNK + 20 ? Math.ceil(n / CHUNK) : 1, chunk = chunks > 1 ? Math.min(chunks - 1, state.chunk ?? Math.floor(Math.min(p, n - 1) / CHUNK)) : 0
   const rows = Array.from({ length: chunks > 1 ? Math.min(CHUNK, n - chunk * CHUNK) : n }, (_, i) => chunk * CHUNK + i + 1).map((i) => {
     const e = list[i - 1], done = i <= p, future = !done && aired !== null && i > aired
     const t = e ? (L(1, 0) ? e[3] || e[2] : e[2] || e[3]) : ''
-    return `<div class="ans-ep${done ? ' ans-seen' : ''}${future ? ' ans-fut' : ''}"><button type="button" class="ans-ck" data-act="mark:${i}"${future ? ' disabled' : ''} aria-pressed="${done}" aria-label="${esc(L(`看到${epText(info, i)}`, `Watched up to ${epText(info, i)}`))}">${done ? ic('check', 13) : ''}</button><b>${esc(core.epNo(info, i))}</b><span>${esc(t || (future ? L('未播出', 'Not aired') : ''))}</span><small>${e?.[1] ? esc(e[1] === state.day ? L('今天', 'Today') : dateText(e[1])) : ''}</small></div>`
+    return `<div class="ffl-ep${done ? ' ffl-seen' : ''}${future ? ' ffl-fut' : ''}"><button type="button" class="ffl-ck" data-act="mark:${i}"${future ? ' disabled' : ''} aria-pressed="${done}" aria-label="${esc(L(`看到${epText(info, i)}`, `Watched up to ${epText(info, i)}`))}">${done ? ic('check', 13) : ''}</button><b>${esc(core.epNo(info, i))}</b><span>${esc(t || (future ? L('未播出', 'Not aired') : ''))}</span><small>${e?.[1] ? esc(e[1] === state.day ? L('今天', 'Today') : dateText(e[1])) : ''}</small></div>`
   }).join('')
-  const eps = n ? [{ k: 'eps', sig: `${chunks}${chunk}${L(1, 2)}`, html: `<div class="ans-sh"><h3>${esc(L('分集', 'Episodes'))}</h3><span class="ans-chunk"></span><span class="ans-sp"></span><small>${esc(L('点圈标记看到哪一集', 'Tap a circle to mark progress'))}</small></div><div class="ans-eps">${rows}</div>`,
-    live: (el) => (chunks > 1 ? control(el.querySelector('.ans-chunk'), { type: 'select', value: String(chunk), label: L('分集范围', 'Episode range'), options: Array.from({ length: chunks }, (_, i) => ({ value: String(i), label: `${i * CHUNK + 1}–${Math.min(n, (i + 1) * CHUNK)}` })), onChange: (v) => set({ chunk: Number(v) }) }) : undefined) }]
-    : [{ k: 'eps', html: info?.list ? `<div class="ans-sh"><h3>${esc(L('分集', 'Episodes'))}</h3></div><p class="ans-mut">${esc(L('Bangumi 还没有这部番的分集。', 'Bangumi has no episodes for this show yet.'))}</p>` : '' }]
+  const eps = n ? [{ k: 'eps', sig: `${chunks}${chunk}${L(1, 2)}`, html: `<div class="ffl-sh"><h3>${esc(L('分集', 'Episodes'))}</h3><span class="ffl-chunk"></span><span class="ffl-sp"></span><small>${esc(L('点圈标记看到哪一集', 'Tap a circle to mark progress'))}</small></div><div class="ffl-eps">${rows}</div>`,
+    live: (el) => (chunks > 1 ? control(el.querySelector('.ffl-chunk'), { type: 'select', value: String(chunk), label: L('分集范围', 'Episode range'), options: Array.from({ length: chunks }, (_, i) => ({ value: String(i), label: `${i * CHUNK + 1}–${Math.min(n, (i + 1) * CHUNK)}` })), onChange: (v) => set({ chunk: Number(v) }) }) : undefined) }]
+    : [{ k: 'eps', html: info?.list ? `<div class="ffl-sh"><h3>${esc(L('分集', 'Episodes'))}</h3></div><p class="ffl-mut">${esc(L('Bangumi 还没有这部番的分集。', 'Bangumi has no episodes for this show yet.'))}</p>` : '' }]
   return [head, ...blockedPart(), ...(notice ? [{ k: 'notice', html: bar(notice, btn('again', busy ? L('正在取…', 'Loading…') : L('重试', 'Retry'))) }] : []), ...prog, src, ...eps,
-    ...(info?.sum ? [{ k: 'about', html: `<div class="ans-sh"><h3>${esc(L('简介', 'About'))}</h3></div><p class="ans-syn">${esc(info.sum)}</p>` }] : [])]
+    ...(info?.sum ? [{ k: 'about', html: `<div class="ffl-sh"><h3>${esc(L('简介', 'About'))}</h3></div><p class="ffl-syn">${esc(info.sum)}</p>` }] : [])]
 }
 
 function openShow(id) {
@@ -767,14 +767,14 @@ function notesPage() {
   const ep = state.noteEp ?? core.progress(rec), one = state.noteScope === 'ep', ls = one ? all.filter((x) => (x.ep || 0) === ep) : all
   const where = (n) => (n ? epText(info, n) : L('整部番', 'Whole show')), max = Math.max(core.totalOf(info), core.progress(rec), ...all.map((x) => x.ep || 0))
   const opts = [{ value: '0', label: where(0) }, ...Array.from({ length: max }, (_, i) => ({ value: String(max - i), label: where(max - i) }))]
-  const head = { k: 'head', cls: 'ans-nh', sig: `${state.noteScope}${ep}`, html: `<div class="ans-sh"><h3>${esc(titleOf(id))}</h3><span class="ans-sp"></span>${all.length ? ib('tonote', 'notebook-text', L('整理成一篇笔记', 'Turn into a note')) : ''}</div><span></span>`,
+  const head = { k: 'head', cls: 'ffl-nh', sig: `${state.noteScope}${ep}`, html: `<div class="ffl-sh"><h3>${esc(titleOf(id))}</h3><span class="ffl-sp"></span>${all.length ? ib('tonote', 'notebook-text', L('整理成一篇笔记', 'Turn into a note')) : ''}</div><span></span>`,
     live: (el) => control(el.lastChild, { type: 'segmented', value: state.noteScope, label: L('范围', 'Range'), options: [{ value: 'show', label: L('全部', 'All') }, { value: 'ep', label: where(ep) }], onChange: (v) => set({ noteScope: v }) }) }
   const row = (x) => (state.editing === x.id
-    ? `<div class="ans-note" data-note="${esc(x.id)}"><div class="ans-row"><input class="ans-in ans-time" data-in="etime" value="${esc(x.t || '')}" placeholder="00:00" aria-label="${esc(L('时间点', 'Time'))}"></div><textarea class="ans-in" data-in="etext" rows="4" aria-label="${esc(L('笔记', 'Note'))}">${esc(x.x)}</textarea><div class="ans-row">${btn(`esave:${x.id}`, L('存下', 'Save'), '', 'primary')}${btn('ecancel', L('取消', 'Cancel'))}</div></div>`
-    : `<div class="ans-note" data-note="${esc(x.id)}"><p>${one ? '' : `<small>${esc(where(x.ep))}</small>`}${x.t ? `<small class="ans-tc">${esc(x.t)}</small>` : ''}<span>${esc(x.x)}</span></p>${ib(`nmenu:${x.id}`, 'more', L('更多', 'More'))}</div>`)
-  const input = { k: 'input', cls: 'ans-new', sig: `${id}${ep}${max}${L(1, 2)}`, html: `<div class="ans-row"><span class="ans-pick"></span><input class="ans-in ans-time" data-in="time" placeholder="00:00" aria-label="${esc(L('时间点，可以不填', 'Time, optional'))}"></div><textarea class="ans-in" data-in="note" rows="3" placeholder="${esc(L('记一笔。时间点可以不填。', 'Add a note. The time is optional.'))}" aria-label="${esc(L('笔记', 'Note'))}"></textarea><div class="ans-row"><span class="ans-sp"></span>${btn('addnote', L('记下', 'Add'), '', 'primary')}</div>`,
-    live: (el) => { const d = drafts.get(id) || {}; el.querySelector('[data-in=time]').value = d.t || ''; el.querySelector('[data-in=note]').value = d.x || ''; return control(el.querySelector('.ans-pick'), { type: 'select', value: String(ep), label: L('第几集', 'Episode'), options: opts, onChange: (v) => set({ noteEp: Number(v) }) }) } }
-  return [head, ...blockedPart(), { k: 'list', cls: 'ans-nl', html: ls.length ? ls.map(row).join('') : `<p class="ans-mut">${esc(one ? L('这一集还没有笔记。', 'No notes for this episode yet.') : L('还没有笔记。', 'No notes yet.'))}</p>` }, input]
+    ? `<div class="ffl-note" data-note="${esc(x.id)}"><div class="ffl-row"><input class="ffl-in ffl-time" data-in="etime" value="${esc(x.t || '')}" placeholder="00:00" aria-label="${esc(L('时间点', 'Time'))}"></div><textarea class="ffl-in" data-in="etext" rows="4" aria-label="${esc(L('笔记', 'Note'))}">${esc(x.x)}</textarea><div class="ffl-row">${btn(`esave:${x.id}`, L('存下', 'Save'), '', 'primary')}${btn('ecancel', L('取消', 'Cancel'))}</div></div>`
+    : `<div class="ffl-note" data-note="${esc(x.id)}"><p>${one ? '' : `<small>${esc(where(x.ep))}</small>`}${x.t ? `<small class="ffl-tc">${esc(x.t)}</small>` : ''}<span>${esc(x.x)}</span></p>${ib(`nmenu:${x.id}`, 'more', L('更多', 'More'))}</div>`)
+  const input = { k: 'input', cls: 'ffl-new', sig: `${id}${ep}${max}${L(1, 2)}`, html: `<div class="ffl-row"><span class="ffl-pick"></span><input class="ffl-in ffl-time" data-in="time" placeholder="00:00" aria-label="${esc(L('时间点，可以不填', 'Time, optional'))}"></div><textarea class="ffl-in" data-in="note" rows="3" placeholder="${esc(L('记一笔。时间点可以不填。', 'Add a note. The time is optional.'))}" aria-label="${esc(L('笔记', 'Note'))}"></textarea><div class="ffl-row"><span class="ffl-sp"></span>${btn('addnote', L('记下', 'Add'), '', 'primary')}</div>`,
+    live: (el) => { const d = drafts.get(id) || {}; el.querySelector('[data-in=time]').value = d.t || ''; el.querySelector('[data-in=note]').value = d.x || ''; return control(el.querySelector('.ffl-pick'), { type: 'select', value: String(ep), label: L('第几集', 'Episode'), options: opts, onChange: (v) => set({ noteEp: Number(v) }) }) } }
+  return [head, ...blockedPart(), { k: 'list', cls: 'ffl-nl', html: ls.length ? ls.map(row).join('') : `<p class="ffl-mut">${esc(one ? L('这一集还没有笔记。', 'No notes for this episode yet.') : L('还没有笔记。', 'No notes yet.'))}</p>` }, input]
 }
 const badTime = () => toast(L('时间写成 13:25 或 1:02:03。', 'Write the time as 13:25 or 1:02:03.'), { level: 'warning', key: 'error' })
 async function addNote(root) {
@@ -839,7 +839,7 @@ async function toVault(id) {
 function importDialog(preset = '') {
   const stop = new AbortController()
   let input, note, dialog, busy = false
-  const say = (text, bad) => { if (note) { note.textContent = text; note.classList.toggle('ans-bad', !!bad) } }
+  const say = (text, bad) => { if (note) { note.textContent = text; note.classList.toggle('ffl-bad', !!bad) } }
   const cancel = { label: L('取消', 'Cancel') }
   const start = { label: L('读取', 'Read'), primary: true, run() { go(); return false } }
   async function go() {
@@ -877,7 +877,7 @@ function importDialog(preset = '') {
   dialog = ctx.ui.openDialog({
     title: L('从 Bangumi 导入', 'Import from Bangumi'), body: L('只读你公开的动画收藏，不用登录。已经在列表里的番不会改动。', 'Reads your public anime collection. No sign-in. Shows already on your list are left alone.'),
     mount(el) {
-      el.innerHTML = `<div class="ans-dlg"><input class="ans-in" autocomplete="off" spellcheck="false" placeholder="${esc(L('用户名，或个人主页网址', 'Username or profile address'))}" aria-label="${esc(L('Bangumi 用户名', 'Bangumi username'))}"><p class="ans-mut" role="status"></p></div>`
+      el.innerHTML = `<div class="ffl-dlg"><input class="ffl-in" autocomplete="off" spellcheck="false" placeholder="${esc(L('用户名，或个人主页网址', 'Username or profile address'))}" aria-label="${esc(L('Bangumi 用户名', 'Bangumi username'))}"><p class="ffl-mut" role="status"></p></div>`
       input = el.querySelector('input'); note = el.querySelector('p'); input.value = preset
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); go() } })
       setTimeout(() => (preset ? go() : input.focus()), 50)
@@ -887,64 +887,64 @@ function importDialog(preset = '') {
 }
 
 const CSS_TEXT = `
-.ans{box-sizing:border-box;height:100%;overflow:auto;padding:10px 20px 28px;color:var(--text);font:400 var(--ui-font-body)/1.5 var(--font-ui);container:ans/inline-size}
-.ans *{box-sizing:border-box}.ans h2,.ans h3,.ans p{margin:0;font-weight:inherit}.ans button{font:inherit}
-.ans small,.ans-mut{font-size:var(--ui-font-meta);color:var(--text-muted)}.ans-sp{flex:1}.ans-ic,.ans-ic svg{flex:none;display:inline-block;vertical-align:-2px}.ans-ic{display:inline-flex}
-.ans-card,.ans-line,.ans-ib,.ans-ck{border:0;background:none;padding:0;color:inherit;cursor:pointer;text-align:left}
-.ans :focus-visible{outline:var(--focus-ring) solid var(--accent-ink);outline-offset:1px}
-.ans-ib{display:grid;place-items:center;width:28px;height:28px;border-radius:var(--radius-sm);color:var(--text-muted);flex:none}.ans-ib:hover{background:var(--overlay-medium)}
-.ans-head{display:flex;align-items:center;gap:10px;min-height:32px;margin-bottom:14px}.ans-head>b{font-weight:600}
-.ans-bar{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 12px;min-height:40px;border-radius:var(--radius-md);background:var(--overlay-light);margin-bottom:12px;color:var(--text-muted)}.ans-bar>span{flex:1}
-.ans .btn{white-space:nowrap;flex:none}
-.ans-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
-.ans-col{padding:8px 7px 12px;border-radius:var(--radius-md);min-height:340px;min-width:0}.ans-on{background:var(--overlay-light)}
-.ans-day{display:flex;align-items:baseline;gap:6px;margin-bottom:8px;color:var(--text-muted);font-size:var(--ui-font-meta)}.ans-day b{font-size:var(--ui-font-heading);color:var(--text);font-weight:600}
-.ans-cv{display:grid;place-items:center;width:100%;aspect-ratio:5/7;border-radius:var(--radius-sm);background:var(--overlay-light);color:var(--text-faint);overflow:hidden}.ans-cv img{width:100%;height:100%;object-fit:cover;display:block}
-.ans-card{position:relative;display:block;width:100%;min-width:0;align-self:start}.ans-items .ans-card{margin-bottom:14px}
-.ans-card>b{display:block;margin-top:7px;font-weight:600;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ans-card>small{display:flex;align-items:center;gap:3px;white-space:nowrap}
-.ans-card:hover .ans-cv img{filter:brightness(.96)}
-.ans-due{color:var(--text);font-weight:600}.ans-due::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent-ink);margin-right:6px;vertical-align:1px}
-.ans-line{display:block;width:100%;padding:4px 0;font-size:var(--ui-font-meta);color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ans-line:hover{color:var(--text)}.ans-faint{color:var(--text-faint)}
-.ans-card em{position:absolute;left:8px;top:8px;padding:1px 8px;border-radius:var(--radius-pill);background:var(--bg-card);font-style:normal;font-size:var(--ui-font-caption)}
-.ans-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(142px,1fr));gap:20px 16px}.ans-more{display:grid;justify-items:center;gap:8px;padding:24px 0 8px}
-.ans-gap{display:none}.ans-find,.ans-tools{display:inline-flex;align-items:center;gap:10px;min-height:32px;margin-bottom:14px;vertical-align:top}.ans-find{width:290px;padding-right:10px}.ans-tools{width:calc(100% - 290px)}
-.ans-search{display:flex;align-items:center;gap:8px;height:32px;width:100%;padding:0 12px;border-radius:var(--radius-sm);background:var(--overlay-light);color:var(--text-muted)}
-.ans-search input{flex:1;min-width:0;border:0;background:none;outline:0;color:var(--text);font:inherit;padding:0}.ans-search:focus-within{outline:var(--focus-ring) solid var(--accent-ink)}.ans ::placeholder{color:var(--text-faint)}
-.ans-sk{display:block;border-radius:var(--radius-sm);background:var(--overlay-light);animation:ans-sk 1.6s ease-in-out infinite}.ans-skc{width:100%;aspect-ratio:5/7}.ans-skt{height:12px;width:70%;margin-top:9px}
-@keyframes ans-sk{50%{opacity:.45}}@media (prefers-reduced-motion:reduce){.ans-sk{animation:none}}
-.ans-empty>div{min-height:60vh;display:grid}
-.ans-main:has(.ans-dh)>div{max-width:860px;margin-left:auto;margin-right:auto}
-.ans-dh{display:flex;gap:24px;padding-top:14px}.ans-big{width:150px;height:210px;flex:none;border-radius:var(--radius-md)}.ans-di{min-width:0;flex:1}
-.ans h2{font-size:var(--ui-font-display);line-height:1.3;font-weight:650;overflow-wrap:anywhere}.ans h3{font-size:var(--ui-font-heading);font-weight:600}
-.ans-orig{color:var(--text-muted);margin:2px 0 0;overflow-wrap:anywhere}.ans-mt{line-height:1.8}.ans-orig+.ans-mt{margin-top:14px}.ans-mt span{color:var(--text-muted)}
-.ans-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.ans-acts{margin-top:20px}.ans-dh+.ans-bar{margin-top:16px}
-.ans-pg{display:flex;align-items:center;gap:20px;padding-top:22px;min-height:52px}.ans-pg>div{flex:1;min-width:0}.ans-tr{display:block;height:4px;border-radius:2px;background:var(--overlay-medium);margin-top:8px;overflow:hidden}.ans-tr i{display:block;height:100%;border-radius:2px;background:var(--accent-ink)}
-.ans-src:not(:empty){padding-top:26px}
-.ans-sh{display:flex;align-items:center;gap:8px;min-height:28px;margin:26px 0 6px}.ans-nh .ans-sh{margin-top:0}.ans-sh h3{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ans-eps{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 28px}.ans-ep{display:flex;align-items:center;gap:10px;height:36px;min-width:0}.ans-ep>b{min-width:18px;font-weight:600;font-variant-numeric:tabular-nums}.ans-ep>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ans-ep small{white-space:nowrap}
-.ans-ck{position:relative;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--text-faint);flex:none}.ans-ck::before{content:"";position:absolute;inset:-9px}.ans-ck:hover{background:var(--overlay-light)}.ans-ck:disabled{opacity:.35;cursor:default}
-.ans-seen .ans-ck{background:var(--overlay-medium);box-shadow:none;color:var(--text-muted)}.ans-seen>span,.ans-seen>b,.ans-fut>span,.ans-fut>b{color:var(--text-muted);font-weight:400}
-.ans-syn{line-height:var(--reading-line-height, 1.75);max-width:640px;white-space:pre-line;overflow-wrap:anywhere}
-.ans-notes{padding:12px 14px;display:flex;flex-direction:column;gap:12px}.ans-nh{display:grid;gap:8px;justify-items:start}.ans-nh .ans-sh{width:100%;margin-bottom:0}.ans-nl{flex:1;display:flex;flex-direction:column;gap:14px}
-.ans-note{display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap}.ans-note>p{flex:1;min-width:0;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}.ans-note small{margin-right:8px;white-space:nowrap}.ans-note .ans-tc{color:var(--accent-ink);font-variant-numeric:tabular-nums}
-.ans-new{position:sticky;bottom:0;display:grid;gap:8px;padding-top:8px;background:var(--bg)}
-.ans-in{width:100%;min-width:0;border:0;border-radius:var(--radius-sm);background:var(--overlay-light);color:var(--text);font:inherit;padding:7px 10px;resize:vertical}.ans-in:focus{outline:var(--focus-ring) solid var(--accent-ink)}.ans-time{width:84px;font-variant-numeric:tabular-nums}
-.ans-dlg{display:grid;gap:8px;padding:2px 0}.ans-dlg p{margin:0;min-height:1.5em}.ans-dlg .ans-in::placeholder{color:var(--text-faint)}.ans-dlg .ans-mut{font-size:var(--ui-font-meta);color:var(--text-muted)}.ans-dlg .ans-bad{color:var(--danger)}
-@container ans (max-width:640px){
-.ans-week{display:block}.ans-week>div:not(.ans-col){display:none}.ans-col{min-height:0;display:grid;grid-template-columns:48px minmax(0,1fr);gap:0 10px;padding:10px 6px}.ans-day{display:grid;align-content:start;gap:0;margin:0}
-.ans-items .ans-card{display:grid;grid-template-columns:40px minmax(0,1fr);gap:0 12px;margin-bottom:8px;align-items:center}.ans-items .ans-cv{grid-row:1/3}.ans-items .ans-card>b{margin:0;align-self:end}.ans-items .ans-card>small{align-self:start}
-.ans-find,.ans-tools{display:flex;width:100%;padding:0}.ans-find{margin-bottom:8px}.ans-tools{flex-wrap:wrap}.ans-grid{grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:14px 10px}
-.ans-dh{gap:16px}.ans-big{width:104px;height:146px}.ans-acts{margin-top:12px}.ans-eps{grid-template-columns:minmax(0,1fr)}.ans-ep{height:44px}.ans-pg{flex-wrap:wrap;gap:12px}.ans-pg>div{flex:1 0 100%}}
-@container ans (max-width:340px){.ans-dh{gap:12px}.ans-big{width:84px;height:118px}}
+.ffl{box-sizing:border-box;height:100%;overflow:auto;padding:10px 20px 28px;color:var(--text);font:400 var(--ui-font-body)/1.5 var(--font-ui);container:ffl/inline-size}
+.ffl *{box-sizing:border-box}.ffl h2,.ffl h3,.ffl p{margin:0;font-weight:inherit}.ffl button{font:inherit}
+.ffl small,.ffl-mut{font-size:var(--ui-font-meta);color:var(--text-muted)}.ffl-sp{flex:1}.ffl-ic,.ffl-ic svg{flex:none;display:inline-block;vertical-align:-2px}.ffl-ic{display:inline-flex}
+.ffl-card,.ffl-line,.ffl-ib,.ffl-ck{border:0;background:none;padding:0;color:inherit;cursor:pointer;text-align:left}
+.ffl :focus-visible{outline:var(--focus-ring) solid var(--accent-ink);outline-offset:1px}
+.ffl-ib{display:grid;place-items:center;width:28px;height:28px;border-radius:var(--radius-sm);color:var(--text-muted);flex:none}.ffl-ib:hover{background:var(--overlay-medium)}
+.ffl-head{display:flex;align-items:center;gap:10px;min-height:32px;margin-bottom:14px}.ffl-head>b{font-weight:600}
+.ffl-bar{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 12px;min-height:40px;border-radius:var(--radius-md);background:var(--overlay-light);margin-bottom:12px;color:var(--text-muted)}.ffl-bar>span{flex:1}
+.ffl .btn{white-space:nowrap;flex:none}
+.ffl-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.ffl-col{padding:8px 7px 12px;border-radius:var(--radius-md);min-height:340px;min-width:0}.ffl-on{background:var(--overlay-light)}
+.ffl-day{display:flex;align-items:baseline;gap:6px;margin-bottom:8px;color:var(--text-muted);font-size:var(--ui-font-meta)}.ffl-day b{font-size:var(--ui-font-heading);color:var(--text);font-weight:600}
+.ffl-cv{display:grid;place-items:center;width:100%;aspect-ratio:5/7;border-radius:var(--radius-sm);background:var(--overlay-light);color:var(--text-faint);overflow:hidden}.ffl-cv img{width:100%;height:100%;object-fit:cover;display:block}
+.ffl-card{position:relative;display:block;width:100%;min-width:0;align-self:start}.ffl-items .ffl-card{margin-bottom:14px}
+.ffl-card>b{display:block;margin-top:7px;font-weight:600;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ffl-card>small{display:flex;align-items:center;gap:3px;white-space:nowrap}
+.ffl-card:hover .ffl-cv img{filter:brightness(.96)}
+.ffl-due{color:var(--text);font-weight:600}.ffl-due::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent-ink);margin-right:6px;vertical-align:1px}
+.ffl-line{display:block;width:100%;padding:4px 0;font-size:var(--ui-font-meta);color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ffl-line:hover{color:var(--text)}.ffl-faint{color:var(--text-faint)}
+.ffl-card em{position:absolute;left:8px;top:8px;padding:1px 8px;border-radius:var(--radius-pill);background:var(--bg-card);font-style:normal;font-size:var(--ui-font-caption)}
+.ffl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(142px,1fr));gap:20px 16px}.ffl-more{display:grid;justify-items:center;gap:8px;padding:24px 0 8px}
+.ffl-gap{display:none}.ffl-find,.ffl-tools{display:inline-flex;align-items:center;gap:10px;min-height:32px;margin-bottom:14px;vertical-align:top}.ffl-find{width:290px;padding-right:10px}.ffl-tools{width:calc(100% - 290px)}
+.ffl-search{display:flex;align-items:center;gap:8px;height:32px;width:100%;padding:0 12px;border-radius:var(--radius-sm);background:var(--overlay-light);color:var(--text-muted)}
+.ffl-search input{flex:1;min-width:0;border:0;background:none;outline:0;color:var(--text);font:inherit;padding:0}.ffl-search:focus-within{outline:var(--focus-ring) solid var(--accent-ink)}.ffl ::placeholder{color:var(--text-faint)}
+.ffl-sk{display:block;border-radius:var(--radius-sm);background:var(--overlay-light);animation:ffl-sk 1.6s ease-in-out infinite}.ffl-skc{width:100%;aspect-ratio:5/7}.ffl-skt{height:12px;width:70%;margin-top:9px}
+@keyframes ffl-sk{50%{opacity:.45}}@media (prefers-reduced-motion:reduce){.ffl-sk{animation:none}}
+.ffl-empty>div{min-height:60vh;display:grid}
+.ffl-main:has(.ffl-dh)>div{max-width:860px;margin-left:auto;margin-right:auto}
+.ffl-dh{display:flex;gap:24px;padding-top:14px}.ffl-big{width:150px;height:210px;flex:none;border-radius:var(--radius-md)}.ffl-di{min-width:0;flex:1}
+.ffl h2{font-size:var(--ui-font-display);line-height:1.3;font-weight:650;overflow-wrap:anywhere}.ffl h3{font-size:var(--ui-font-heading);font-weight:600}
+.ffl-orig{color:var(--text-muted);margin:2px 0 0;overflow-wrap:anywhere}.ffl-mt{line-height:1.8}.ffl-orig+.ffl-mt{margin-top:14px}.ffl-mt span{color:var(--text-muted)}
+.ffl-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.ffl-acts{margin-top:20px}.ffl-dh+.ffl-bar{margin-top:16px}
+.ffl-pg{display:flex;align-items:center;gap:20px;padding-top:22px;min-height:52px}.ffl-pg>div{flex:1;min-width:0}.ffl-tr{display:block;height:4px;border-radius:2px;background:var(--overlay-medium);margin-top:8px;overflow:hidden}.ffl-tr i{display:block;height:100%;border-radius:2px;background:var(--accent-ink)}
+.ffl-src:not(:empty){padding-top:26px}
+.ffl-sh{display:flex;align-items:center;gap:8px;min-height:28px;margin:26px 0 6px}.ffl-nh .ffl-sh{margin-top:0}.ffl-sh h3{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ffl-eps{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 28px}.ffl-ep{display:flex;align-items:center;gap:10px;height:36px;min-width:0}.ffl-ep>b{min-width:18px;font-weight:600;font-variant-numeric:tabular-nums}.ffl-ep>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ffl-ep small{white-space:nowrap}
+.ffl-ck{position:relative;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--text-faint);flex:none}.ffl-ck::before{content:"";position:absolute;inset:-9px}.ffl-ck:hover{background:var(--overlay-light)}.ffl-ck:disabled{opacity:.35;cursor:default}
+.ffl-seen .ffl-ck{background:var(--overlay-medium);box-shadow:none;color:var(--text-muted)}.ffl-seen>span,.ffl-seen>b,.ffl-fut>span,.ffl-fut>b{color:var(--text-muted);font-weight:400}
+.ffl-syn{line-height:var(--reading-line-height, 1.75);max-width:640px;white-space:pre-line;overflow-wrap:anywhere}
+.ffl-notes{padding:12px 14px;display:flex;flex-direction:column;gap:12px}.ffl-nh{display:grid;gap:8px;justify-items:start}.ffl-nh .ffl-sh{width:100%;margin-bottom:0}.ffl-nl{flex:1;display:flex;flex-direction:column;gap:14px}
+.ffl-note{display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap}.ffl-note>p{flex:1;min-width:0;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}.ffl-note small{margin-right:8px;white-space:nowrap}.ffl-note .ffl-tc{color:var(--accent-ink);font-variant-numeric:tabular-nums}
+.ffl-new{position:sticky;bottom:0;display:grid;gap:8px;padding-top:8px;background:var(--bg)}
+.ffl-in{width:100%;min-width:0;border:0;border-radius:var(--radius-sm);background:var(--overlay-light);color:var(--text);font:inherit;padding:7px 10px;resize:vertical}.ffl-in:focus{outline:var(--focus-ring) solid var(--accent-ink)}.ffl-time{width:84px;font-variant-numeric:tabular-nums}
+.ffl-dlg{display:grid;gap:8px;padding:2px 0}.ffl-dlg p{margin:0;min-height:1.5em}.ffl-dlg .ffl-in::placeholder{color:var(--text-faint)}.ffl-dlg .ffl-mut{font-size:var(--ui-font-meta);color:var(--text-muted)}.ffl-dlg .ffl-bad{color:var(--danger)}
+@container ffl (max-width:640px){
+.ffl-week{display:block}.ffl-week>div:not(.ffl-col){display:none}.ffl-col{min-height:0;display:grid;grid-template-columns:48px minmax(0,1fr);gap:0 10px;padding:10px 6px}.ffl-day{display:grid;align-content:start;gap:0;margin:0}
+.ffl-items .ffl-card{display:grid;grid-template-columns:40px minmax(0,1fr);gap:0 12px;margin-bottom:8px;align-items:center}.ffl-items .ffl-cv{grid-row:1/3}.ffl-items .ffl-card>b{margin:0;align-self:end}.ffl-items .ffl-card>small{align-self:start}
+.ffl-find,.ffl-tools{display:flex;width:100%;padding:0}.ffl-find{margin-bottom:8px}.ffl-tools{flex-wrap:wrap}.ffl-grid{grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:14px 10px}
+.ffl-dh{gap:16px}.ffl-big{width:104px;height:146px}.ffl-acts{margin-top:12px}.ffl-eps{grid-template-columns:minmax(0,1fr)}.ffl-ep{height:44px}.ffl-pg{flex-wrap:wrap;gap:12px}.ffl-pg>div{flex:1 0 100%}}
+@container ffl (max-width:340px){.ffl-dh{gap:12px}.ffl-big{width:84px;height:118px}}
 `
 
 // ── 装上 ───────────────────────────────────────────────────────────────────
 function mountPage(kind, el, draw, onAct) {
-  const root = document.createElement('div'); root.className = `ans ans-${kind}`; el.appendChild(root)
+  const root = document.createElement('div'); root.className = `ffl ffl-${kind}`; el.appendChild(root)
   const p = pane(root), paint = () => { try { p.draw(...draw()) } catch (e) { console.error(`[${APP.id}]`, e) } }
   root.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && root.contains(b) && !b.disabled) onAct(b.dataset.act, b, root) })
   // 封面打不开就退回占位图
-  root.addEventListener('error', (e) => { if (e.target.tagName === 'IMG' && e.target.closest('.ans-cv')) { const svg = ctx.ui?.icon?.('video', { size: 22 }); svg ? e.target.replaceWith(svg) : e.target.remove() } }, true)
+  root.addEventListener('error', (e) => { if (e.target.tagName === 'IMG' && e.target.closest('.ffl-cv')) { const svg = ctx.ui?.icon?.('video', { size: 22 }); svg ? e.target.replaceWith(svg) : e.target.remove() } }, true)
   subs.add(paint); paint()
   return { root, off: () => { subs.delete(paint); p.dispose(); root.remove() } }
 }
