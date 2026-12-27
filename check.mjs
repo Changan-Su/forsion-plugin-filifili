@@ -392,8 +392,188 @@ T('打开应用时不联网，用到界面才取', async () => { const b = world
 T('左栏：分组、差的排前面、搜索、英文界面用原名', async () => {
   const h = makeHost(world(), { data: seed({ 1: REC('doing', 10), 2: { ...REC('doing', 2), n: '乙番', o: 'Otsu' }, 3: { ...REC('hold', 2, { r: 6 }), n: '丙番', o: 'Hei' } }) }), p = await h.open(), src = p.ctx.sources.list
   A.deepEqual(src.items().map((r) => [r.key, r.group, r.hint, !!r.unread]), [['week', undefined, undefined, false], ['catalog', undefined, undefined, false], ['2', '在看', '2 / 12', true], ['1', '在看', '10 / 12', false], ['3', '搁置', '6', false]])
-  A.deepEqual(src.items({ query: 'ots' }).map((r) => r.key), ['2']); h.locale = 'en'; A.deepEqual(src.items().map((r) => r.title), ['Schedule', 'Catalog', 'Otsu', 'Ko', 'Hei'])
+  A.deepEqual(src.items({ query: 'ots' }).map((r) => r.key), ['2', 'loading', 'all']); h.locale = 'en'; A.deepEqual(src.items({ query: '  ' }).map((r) => r.title), ['Schedule', 'Catalog', 'Otsu', 'Ko', 'Hei'])
   A.deepEqual(src.itemMenu({ key: '2' }).map((x) => x.id), ['next', 'remove']); A.deepEqual(src.itemMenu({ key: 'week' }), []); await src.itemMenu({ key: '2' })[0].run(); A.equal(h.show(2).p, 3)
+})
+
+T('返回：目录和搜索结果各自保留，左栏切页再退不绕圈，不重新请求', async () => {
+  const b = world(), p = await makeHost(b).open(), src = p.ctx.sources.list
+  src.open({ key: 'catalog' })
+  await p.findShows(false, p.reviseCatalog({ q: '番', tag: '原创', sort: 'rank', season: '2025-2' }))
+  p.scroll(321); p.openShow(1); p.openShow(1)
+  A.equal(p.trail.length, 2); A.equal(p.trail.at(-1).scroll, 321)
+  A.match(p.detailPage()[0].html, /搜索结果/)
+  p.openShow(2); A.match(p.detailPage()[0].html, /甲番/)
+  tell(p, 'open', { show: 2, returning: true }); A.equal(p.trail.length, 3)
+  src.open({ key: 'week' }); src.open({ key: 'catalog' })
+  await p.findShows(false, p.reviseCatalog({ q: '乙', tag: '' }))
+  await sleep(40)
+  const n = b.calls.length
+  for (const page of ['week', 'detail', 'detail', 'catalog']) {
+    p.goBack(); A.equal(p.state.page, page)
+  }
+  const { q, items, tag, sort, season, phase } = p.state.cat
+  A.deepEqual([q, items, tag, sort, season, phase], ['番', [1, 2, 3], '原创', 'rank', '2025-2', 'ok'])
+  p.goBack(); p.goBack(); A.equal(p.state.page, 'week'); A.equal(p.trail.length, 0)
+  A.equal(b.calls.length, n); p.stop()
+})
+T('返回：最多三十层，同一部不重复，退到底回时间表', async () => {
+  const p = await makeHost(world()).open()
+  for (let id = 1; id <= 35; id++) { p.state.busy.add(id); p.openShow(id); p.openShow(id) }
+  A.equal(p.trail.length, 30)
+  for (let id = 34; id >= 5; id--) { p.goBack(); A.equal(p.state.id, id) }
+  p.goBack(); A.equal(p.state.page, 'week'); p.stop()
+})
+T('返回：加了第一部也能回到展开过的全部时间表，不改偏好', async () => {
+  const h = makeHost(world()), p = await h.open()
+  p.state.openDays.add(4)
+  p.openShow(1); await p.mark(1, 2)
+  p.goBack(); A.equal(p.scope(), 'all'); A.ok(p.state.openDays.has(4))
+  A.equal(h.ls.get(`plugin.${APP.id}.scope`), undefined)
+  p.openShow(1); p.ctx.sources.list.open({ key: 'week' }); A.equal(p.scope(), 'mine')
+  p.stop()
+})
+T('左栏搜索：防抖、换字中止、结果去重、缓存、目录复用，提示行不跳页', async () => {
+  const b = world(), h = makeHost(b, { data: seed({ 1: REC('doing', 2) }) })
+  for (let i = 4; i < 15; i++) b.add(i, '番 ' + i, 'Show ' + i)
+  const p = await h.open(), src = p.ctx.sources.list, items = (query) => src.items({ query })
+  const sent = [], fetch = b.fetch, delays = []
+  let release, started, notices = 0
+  const pending = new Promise((r) => { started = r })
+  h.onTimer = (ms) => delays.push(ms)
+  src.subscribe(() => notices++)
+  b.fetch = async (url, opts) => {
+    if (url.includes('/search/')) {
+      const word = JSON.parse(opts.body).keyword
+      sent.push({ word, signal: opts.signal })
+      if (word === '甲') await new Promise((r) => { release = r; started() })
+    }
+    return fetch(url, opts)
+  }
+  items('甲番'); for (let i = 0; i < 10; i++) items('甲')
+  src.items(); A.equal(notices, 0); A.equal(sent.length, 0)
+  A.deepEqual(delays, [400, 400])
+  src.open({ key: 'loading' }); A.equal(h.opened.length, 0)
+  await pending; A.deepEqual(sent.map((x) => x.word), ['甲'])
+  items(' 番 '); A.ok(sent[0].signal.aborted)
+  await new Promise((done) => {
+    const unsub = src.subscribe(() => { if (p.sidebar.cache.has('番')) { unsub(); done() } })
+  })
+  release(); await h.idle(p)
+  const rows = items('番')
+  A.ok(notices > 0); A.equal(rows[0].group, '在看')
+  A.deepEqual(rows.filter((x) => x.group === '全部番剧').map((x) => x.key), ['2', '3', '4', '5', '6', '7', '8', '9', 'all'])
+  src.open(rows[1]); A.equal(p.state.id, 2); p.goBack()
+  items('  '); src.open(items('番').at(-1)); A.equal(p.state.page, 'catalog')
+  A.equal(p.state.cat.q, '番'); A.equal(p.state.cat.items.length, 14)
+  await h.idle(p); A.equal(sent.length, 2); A.equal(h.saves, 0); p.stop()
+})
+T('左栏搜索：离线点重试、没搜到、限流、缓存有上限', async () => {
+  const b = world(), p = await makeHost(b).open(), src = p.ctx.sources.list, items = (query) => src.items({ query })
+  const search = async (q, retry) => {
+    if (retry) src.open(retry); else items(q)
+    await new Promise((done) => {
+      const unsub = src.subscribe(() => { if (items(q)[0].key !== 'loading') { unsub(); done() } })
+    })
+  }
+  b.offline = true; await search('乙')
+  const retry = items('乙')[0]; A.equal(retry.key, 'retry'); A.match(retry.title, /连不上/)
+  b.offline = false; await search('乙', retry); A.equal(items('乙')[0].key, '2')
+  for (let i = 0; i < 25; i++) await search('空' + i)
+  A.equal(p.sidebar.cache.size, 24); A.ok(!p.sidebar.cache.has('乙'))
+  const empty = items('空24')[0]; A.match(empty.title, /换个译名/); src.open(empty); A.equal(p.state.page, 'week')
+  b.status = 429; await search('丙'); A.match(items('丙')[0].title, /请求太多/); p.stop()
+})
+
+// 主区只模拟可滚动高度和事件。页面里的按钮、输入框和布局由真窗口验证。
+function fakePage(p) {
+  const root = Object.assign(new EventTarget(), { clientHeight: 100, scrollHeight: 120, replaceChildren() {}, prepend() {}, remove() {} })
+  let top = 0
+  Object.defineProperty(root, 'scrollTop', { get: () => top, set: (v) => { top = Math.min(v, root.scrollHeight - root.clientHeight) } })
+  let first = true
+  p.doc.createElement = () => {
+    if (first) { first = false; return root }
+    return { dataset: {}, contains: () => false, after() {}, remove() {}, querySelector: () => ({}), querySelectorAll: () => [] }
+  }
+  return root
+}
+for (const more of [false, true]) T('16 换词立刻' + (more ? '拦住旧翻页动作' : '清卡片和分页并加载'), async () => {
+  const p = await makeHost(world()).open(), root = fakePage(p)
+  p.ctx.sources.list.open({ key: 'catalog' })
+  p.reviseCatalog({ q: '番', phase: 'ok', items: [1, 2], next: 2, total: 3 })
+  const close = p.ctx.views.main.mount({ appendChild() {} })
+  Object.assign(root, { dataset: { in: 'q' }, value: '乙' })
+  root.dispatchEvent(new Event('input'))
+  if (more) p.act('more20')
+  const c = p.state.cat
+  A.deepEqual([c.q, c.phase, c.items, c.next, c.total, !!c.typing], ['乙', 'load', [], 0, 0, true])
+  await sleep(50)
+  A.deepEqual(p.state.cat.items, [2])
+  close(); p.stop()
+})
+T('17 从拓展退到最近的同一部番，没找到或只切主区时保留栈', async () => {
+  const p = await makeHost(world()).open()
+  for (const id of [1, 2, 1, 2, 3]) { p.scroll(id * 10); p.openShow(id) }
+  const before = p.trail.slice(0, 3)
+  tell(p, 'open', { show: 1, returning: true })
+  A.deepEqual(p.trail, before); A.equal(p.state.id, 1)
+  tell(p, 'open', { show: 3, returning: true })
+  A.equal(p.state.id, 3); A.deepEqual(p.trail, before)
+  tell(p, 'open', { show: null, returning: true })
+  A.equal(p.state.id, 3); A.deepEqual(p.trail, before)
+  p.goBack(); A.equal(p.state.id, 2); p.stop()
+})
+for (const phase of ['err', 'ok']) T('18 同词目录没有内容时接收左栏结果 ' + phase, async () => {
+  const p = await makeHost(world()).open(), src = p.ctx.sources.list
+  src.open({ key: 'catalog' }); p.reviseCatalog({ q: '乙', phase, items: [], err: phase === 'err' ? Error() : null })
+  p.sidebar.cache.set('乙', { shows: [show(2)], total: 1, next: 1 })
+  src.open(src.items({ query: '乙' }).at(-1))
+  A.deepEqual(p.state.cat.items, [2]); A.equal(p.state.cat.err, null); A.equal(p.trail.length, 1)
+  p.stop()
+})
+for (const cancel of ['', '用户滚动', '换页', '超时']) T('19 滚动目标等待高度 ' + cancel, async () => {
+  const h = makeHost(world(), { now: Date.now() }), p = await h.open(), root = fakePage(p)
+  const v = p.mountPage('main', { appendChild() {} }, () => [p.page(), []], p.act)
+  p.scroll(300); p.publish(); await Promise.resolve()
+  A.equal(root.scrollTop, 0, '不够高时不滚到半路')
+  if (cancel === '用户滚动') { root.scrollTop = 12; root.dispatchEvent(new Event('scroll')) }
+  if (cancel === '换页') p.openShow(2)
+  if (cancel === '超时') h.now += 3001
+  await sleep(3); root.scrollHeight = 600; p.publish(); await sleep(5)
+  A.equal(root.scrollTop, cancel === '用户滚动' ? 12 : cancel ? 0 : 300)
+  v.off(); p.stop()
+})
+T('20 远程匹配到本地别名仍然按在看显示分组、进度和未读', async () => {
+  const p = await makeHost(world(), { data: seed({ 1: REC('doing', 3) }) }).open(), src = p.ctx.sources.list
+  const own = src.items().find((r) => r.key === '1')
+  p.sidebar.cache.set('别名', { shows: [show(2), show(1, '别名'), show(1)] })
+  const rows = src.items({ query: '别名' })
+  A.deepEqual(rows.map((r) => r.key), ['1', '2', 'all']); A.deepEqual(rows[0], own)
+  p.stop()
+})
+for (const key of ['all', '1']) T('21 左栏旧摘要只补缺的资料 ' + key, async () => {
+  const p = await makeHost(world()).open(), src = p.ctx.sources.list
+  p.remember({ id: 1, n: '新名', eps: 12, o: '', score: 8, at: Date.now() })
+  p.sidebar.cache.set('旧', { shows: [{ id: 1, n: '旧名', eps: 8, o: 'Original', score: 6 }], next: 1, total: 1 })
+  src.items({ query: '旧' }); src.open({ key })
+  const { n, eps, o, score } = p.infoOf(1)
+  A.deepEqual([n, eps, o, score], ['新名', 12, 'Original', 8]); p.stop()
+})
+T('22 左栏缓存和主区返回约定中英一致', () => {
+  const doc = readFileSync(join(import.meta.dirname, 'README.md'), 'utf8')
+  for (const pattern of [/输入新词，停 400 毫秒后查询，最近 24 个词的结果存在内存里/, /主区.*左栏.*不变/, /returning: true.*最近.*找不到/, /show: null.*不改变/, /sidebar query stays/i, /returning: true.*most recent/i]) A.ok(pattern.test(doc), String(pattern))
+})
+T('23 真窗口脚本在换词的同一次操作里检查旧卡片和翻页消失', () => {
+  const ui = readFileSync(join(import.meta.dirname, 'test/ui.cjs'), 'utf8')
+  A.ok(/dispatchEvent\(new Event\('input'[\s\S]{0,200}ffl-card[\s\S]{0,70}more20/.test(ui))
+})
+
+T('17 returning 时即便当前也开着同一部，仍从栈顶查找', async () => {
+  const p = await makeHost(world()).open()
+  p.openShow(1); p.openShow(2); p.openShow(1)
+  tell(p, 'open', { show: 1, returning: true })
+  A.deepEqual(p.trail.map((entry) => entry.page), ['week'])
+  A.equal(p.state.id, 1); p.goBack(); A.equal(p.state.page, 'week'); p.stop()
 })
 
 // ── 提醒 ──

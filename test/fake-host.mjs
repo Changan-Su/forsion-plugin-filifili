@@ -65,9 +65,9 @@ export function makeHost(b, o = {}) {
     const localStorage = { getItem: (k) => h.ls.get(k) ?? null, setItem: (k, v) => { h.ls.set(k, String(v)); tell(k) } }
     h.wins.add(win)
     // 插件里的等待按 1/100 走，每半分钟那一眼由测试自己调
-    const st = (f, ms = 0) => real(f, ms / 100)
+    const st = (f, ms = 0) => { h.onTimer?.(ms); return real(f, ms / 100) }
     const D = class extends Date { constructor(...a) { a.length ? super(...a) : super(h.now ?? Date.now()) } static now() { return h.now ?? Date.now() } }
-      const src = SRC.replace(/\nreturn \(\) => \{ off\.abort/, '\nctx.probe = { detailPage, state, change, edit, load, mark, removeShow, toVault, refreshMine, refreshShow, refreshCal, importDialog, openShow, infoOf, remind, tick, boot, titleOf, scope, cleanShots, notesPage, noteAct, noteInput, addNote, drafts, edits, encodeDest, idle: () => chain }$&')
+    const src = SRC.replace(/\nreturn \(\) => \{\s*off\.abort/, '\nctx.probe = { detailPage, state, change, edit, load, mark, removeShow, toVault, refreshMine, refreshShow, refreshCal, importDialog, openShow, infoOf, remind, tick, boot, titleOf, scope, cleanShots, notesPage, noteAct, noteInput, addNote, drafts, edits, encodeDest, idle: () => chain, trail, goBack, findShows, reviseCatalog, sidebar, act, remember, publish, mountPage, page: () => pageKey, scroll: (top) => { scrollToRestore = top } }$&')
     const dispose = new Function('ctx', 'setTimeout', 'setInterval', 'clearInterval', 'localStorage', 'navigator', 'document', 'window', 'location', 'fetch', 'Date', src)(ctx, st, () => 0, () => {}, localStorage, { locks: h.locks }, doc, win, { search }, (...a) => b.fetch(...a), D)
     return { ctx, win, doc, ...ctx.probe, stop: () => { dead = true; h.wins.delete(win); dispose() } }
   }

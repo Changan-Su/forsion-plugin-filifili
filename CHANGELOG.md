@@ -1,5 +1,10 @@
 # 更新日志
 
+## 0.4.0 — 2026-12-27
+
+- 左栏可以搜还没加过的番。点番名看详情，再点左上角的返回按钮或按鼠标后退键，就能回到刚才看到的位置。
+- Search the sidebar for shows you haven’t added. Open a show, then use the back button or your mouse’s back button to return to where you left off.
+
 ## 0.3.0 — 2026-12-27
 
 - 播放页可以把当前画面截图记进观看笔记，截图单独存放，笔记可以跳回播放时间，也能整理进智库。
