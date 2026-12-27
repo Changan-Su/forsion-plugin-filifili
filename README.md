@@ -42,7 +42,7 @@
 
 除了整理成笔记，别的功能不需要智库。
 
-**现在不跨设备同步。** 插件声明了 `syncData`，但 Forsion 从 2026-11-27 起停用了插件数据的账号同步，所以电脑和手机上各是一份。Forsion 恢复这项同步后，插件不用改；那时是整份同步，编辑得晚的那份赢。
+**现在不跨设备同步。** 插件声明了 `syncData`，但 Forsion 停用了插件数据的账号同步，所以电脑和手机上各是一份。
 
 ## 联网
 
@@ -59,8 +59,8 @@
 | 事件 | 谁发 | `detail` |
 |---|---|---|
 | `filifili:changed` | Filifili | 画面或记录变了 |
-| `filifili:ask` | 拓展 | 发 `{ show }`，`null` 表示正开着的那部；回填 `answer`：番名、看到第几集、下一集、每集的集号、标题和播没播。没有就是 `null` |
-| `filifili:watched` | 拓展 | `{ show, episode }`，这一集看完了。只往前记，记过的和标成「看过」的不动，能撤销。收到会回填 `heard: true` |
+| `filifili:ask` | 拓展 | 发 `{ show }`，`null` 表示正开着的那部；回填 `answer`：番名、看到第几集、下一集、每集的集号、标题和播没播。`title` 是中文名，搜索用；`name` 是界面上显示的名字。没有就是 `null` |
+| `filifili:watched` | 拓展 | `{ show, episode }`，这一集看完了。只往前记，记过的和标成「看过」的不动，能撤销。超出这部番总集数的不记。记下就回填 `heard: true` |
 | `filifili:player` | Filifili | `{ show }`；能播放这部番的拓展填 `play(n)`，还可以填 `has(n)`。填了，每一集后面会多一个播放键 |
 | `filifili:refresh` | 拓展 | 请 Filifili 重画 |
 | `filifili:open` | 拓展 | `{ show }`，打开这部番的详情页 |
@@ -71,7 +71,7 @@
 
 ## 手机
 
-读过手机端的插件接口代码，还没有在真机或模拟器上跑过。
+没有在手机上测试过，下表按 Forsion 手机端提供的插件接口写。
 
 | 功能 | 手机上 |
 |---|---|
@@ -90,9 +90,24 @@ Filifili keeps track of the anime you watch: a weekly schedule, a seasonal catal
 - Reminders appear once a day (20:00 by default) while Forsion is open. Bangumi only gives the air date, not the hour.
 - Your records are never deleted because Bangumi is unreachable or a show disappears. If your list can't be read, the plugin stops instead of treating it as empty.
 - Titles are shown in the original language in the English interface, because Bangumi has no English titles.
-- **Your list does not sync between devices at the moment.** The plugin declares `syncData`, but Forsion turned off account sync for plugin data on 2026-11-27.
+- **Your list does not sync between devices at the moment.** The plugin declares `syncData`, but Forsion has turned off account sync for plugin data.
 - It connects only to `api.bgm.tv` and `lain.bgm.tv`. Your username is used only when you choose **Read** and is not stored.
 - On desktop, Tangu gets one read-only tool, `filifili_list`. It is not available on phones. The phone version has not been tested on a device.
+
+### For add-on authors
+
+Add-ons talk to Filifili through events on `window`. The other side fills its answer into `detail` before `dispatchEvent` returns. Only Filifili writes its own data.
+
+| Event | Sent by | `detail` |
+|---|---|---|
+| `filifili:changed` | Filifili | The page or the records changed |
+| `filifili:ask` | Add-on | Send `{ show }`, or `null` for the show that is open. `answer` gets the titles, progress, next episode and the episode list, or `null` |
+| `filifili:watched` | Add-on | `{ show, episode }`: finished. Recorded forward only, with undo. `heard: true` means it was taken |
+| `filifili:player` | Filifili | `{ show }`. An add-on that can play it fills in `play(n)` and optionally `has(n)`, and each episode gets a play button |
+| `filifili:refresh` | Add-on | Asks Filifili to redraw |
+| `filifili:open` | Add-on | `{ show }`: opens its page |
+
+`show` is the Bangumi subject ID; `episode` and `n` count from 1. The `.ffl-src` block on a show's page is free for add-ons and carries `data-show-id`, `data-next-episode`, `data-next-episode-label`, `data-title` and `data-original-title`.
 
 ## 开发
 

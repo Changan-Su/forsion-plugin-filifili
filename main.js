@@ -739,6 +739,8 @@ function progressToast(id, to, r) {
     key: 'progress', undo: true, action: { label: L('撤销', 'Undo'), async run() { const u = await edit(core.undo(id, before, after)); if (u && !u.after) toast(L('这部番之后又改过，没有撤销。', 'This show changed again since, so nothing was undone.'), { key: 'progress' }) } },
   })
 }
+/** 拓展说的这一集存不存在：没有资料也没加过的番、超出总集数的都不记。 */
+const hasEpisode = (id, n) => { const info = infoOf(id), rec = state.doc && core.recOf(state.doc, id); return !!(info || rec) && n <= (core.totalOf(info) || Math.max(core.airedOf(info, state.day) || 0, info?.list?.length || 0) || 3000) }
 /** 看完了一集（拓展发来的）：只往前记，记过的、标成看过的不动。能撤销，办法和点圈一样。 */
 async function finishEpisode(id, n) {
   const show = showOf(id), to = Math.min(n, core.totalOf(infoOf(id)) || n)
@@ -751,7 +753,7 @@ function describe(id) {
   if (!info && !rec) return null
   const p = core.progress(rec), total = core.totalOf(info), aired = core.airedOf(info, state.day), count = Math.max(total, p, info?.list?.length || 0)
   return {
-    id, title: info?.n || rec?.n || info?.o || rec?.o || '', original: info?.o || rec?.o || '', listed: !!rec, watched: rec?.s === 'done' ? total || p : p, next: total ? Math.min(total, p + 1) : p + 1, total,
+    id, name: titleOf(id), title: info?.n || rec?.n || info?.o || rec?.o || '', original: info?.o || rec?.o || '', listed: !!rec, watched: rec?.s === 'done' ? total || p : p, next: total ? Math.min(total, p + 1) : p + 1, total,
     episodes: Array.from({ length: count }, (_, i) => { const e = info?.list?.[i]; return { n: i + 1, label: String(core.epNo(info, i + 1)), title: e ? (L(1, 0) ? e[3] || e[2] : e[2] || e[3]) || '' : '', aired: !(aired !== null && i + 1 > aired) } }),
   }
 }
@@ -1062,7 +1064,7 @@ ctx.registerCommand({ id: `${APP.id}.import`, title: () => L(`${APP.name}：从 
 const hear = (name, fn) => window.addEventListener(`${APP.id}:${name}`, (e) => { if (core.isObj(e.detail)) fn(e.detail) }, { signal: off.signal })
 const idOf = (v) => (Number.isInteger(v) && v > 0 ? v : null)
 hear('ask', (d) => { const id = d.show === null ? (state.page === 'detail' ? state.id : null) : idOf(d.show); d.answer = id && describe(id) })
-hear('watched', (d) => { const id = idOf(d.show), n = idOf(d.episode); if (id && n) { d.heard = true; finishEpisode(id, n) } })
+hear('watched', (d) => { const id = idOf(d.show), n = idOf(d.episode); if (id && n && hasEpisode(id, n)) { d.heard = true; finishEpisode(id, n) } })
 hear('refresh', () => publish())
 hear('open', (d) => { const id = idOf(d.show); if (id) { openShow(id); ctx.openView('main') } })
 
