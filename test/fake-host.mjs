@@ -51,7 +51,7 @@ export function makeHost(b, o = {}) {
     // 插件里的等待按 1/100 走，每半分钟那一眼由测试自己调
     const st = (f, ms = 0) => real(f, ms / 100)
     const D = class extends Date { constructor(...a) { a.length ? super(...a) : super(h.now ?? Date.now()) } static now() { return h.now ?? Date.now() } }
-    const src = SRC.replace(/\nreturn \(\) => \{ off\.abort/, '\nctx.probe = { detailPage, state, change, edit, load, mark, removeShow, toVault, refreshMine, refreshShow, refreshCal, importDialog, openShow, infoOf, remind, tick, boot, titleOf }$&')
+    const src = SRC.replace(/\nreturn \(\) => \{ off\.abort/, '\nctx.probe = { detailPage, state, change, edit, load, mark, removeShow, toVault, refreshMine, refreshShow, refreshCal, importDialog, openShow, infoOf, remind, tick, boot, titleOf, scope }$&')
     const dispose = new Function('ctx', 'setTimeout', 'setInterval', 'clearInterval', 'localStorage', 'navigator', 'document', 'window', 'location', 'fetch', 'Date', src)(ctx, st, () => 0, () => {}, localStorage, { locks: h.locks }, doc, win, { search }, (...a) => b.fetch(...a), D)
     return { ctx, win, doc, ...ctx.probe, stop: () => { dead = true; h.wins.delete(win); dispose() } }
   }

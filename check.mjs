@@ -236,6 +236,28 @@ T('时间写法和文件名', () => {
   A.deepEqual(['', '7:52', '07:52', '125:10', '1:02:03', '13：25', '13:75', 'abc', '1:70:00'].map(core.clock), ['', '07:52', '07:52', '125:10', '1:02:03', '13:25', null, null, null])
   A.equal(core.fileName('Re:从零/开始 [第二季]?'), 'Re 从零 开始 第二季'); A.equal(core.fileName('...'), 'note 1'); A.equal(core.fileName('CON'), 'CON 1'); A.ok(core.fileName('长'.repeat(300)).length <= 80)
 })
+// ── 和拓展说话 ──
+const tell = (p, name, d) => { const detail = { ...d }; p.win.dispatchEvent(new CustomEvent(`${APP.id}:${name}`, { detail })); return detail }
+T('拓展说看完了：只往前记；记过的、看过的不动；读不出来时不写', async () => {
+  const h = makeHost(world(), { data: seed({ 1: REC('doing', 3), 2: { ...REC('done', 0), n: '乙番' } }) }), p = await h.open()
+  A.equal(tell(p, 'watched', { show: 1, episode: 5 }).heard, true); await h.idle(p); A.equal(h.show(1).p, 5); A.match(lastNote(h).m, /第 5 集/); await lastNote(h).action.run(); A.equal(h.show(1).p, 3)
+  const before = h.data; tell(p, 'watched', { show: 1, episode: 2 }); tell(p, 'watched', { show: 1, episode: 3 }); tell(p, 'watched', { show: 2, episode: 1 }); await h.idle(p); A.equal(h.data, before)
+  for (const d of [{}, { show: '1', episode: 4 }, { show: 1, episode: 0 }, { show: 1, episode: 1.5 }]) A.equal(tell(p, 'watched', d).heard, undefined); await h.idle(p); A.equal(h.data, before)
+  tell(p, 'watched', { show: 3, episode: 1 }); await h.idle(p); A.equal(h.show(3).p, 1); A.equal(h.show(3).s, 'doing')
+  const u = makeHost(world(), { data: seed({ 1: REC('doing', 3) }), unreadable: true }), q = await u.open(), was = u.data; tell(q, 'watched', { show: 1, episode: 4 }); await u.idle(q); A.equal(u.data, was)
+})
+T('拓展能问一部番：名字、进度、每集播没播；没开着详情页时是空的', async () => {
+  const h = makeHost(world(), { data: seed({ 1: REC('doing', 3) }) }), p = await h.open()
+  A.equal(tell(p, 'ask', { show: null }).answer, null); A.equal(tell(p, 'ask', { show: 999 }).answer, null)
+  tell(p, 'open', { show: 1 }); await h.idle(p); const a = tell(p, 'ask', { show: null }).answer
+  A.deepEqual([a.id, a.title, a.original, a.watched, a.next, a.listed, a.episodes[0].label], [1, '甲番', 'Ko', 3, 4, true, '1']); A.equal(a.episodes.length, a.total); A.ok(a.episodes[0].aired); A.equal(h.opened.at(-1), 'main')
+})
+T('时间表缺省看哪一份：没加过看全部，加了看我追的，自己选过就按选的，读不出来不当成没加', async () => {
+  const h = makeHost(world()), p = await h.open(); A.equal(p.scope(), 'all'); await p.mark(1, 1); A.equal(p.scope(), 'mine')
+  h.ls.set(`plugin.${APP.id}.scope`, 'all'); const q = await h.open(); A.equal(q.scope(), 'all')
+  const u = makeHost(world(), { data: seed({}), unreadable: true }), r = await u.open(); A.equal(r.scope(), 'mine')
+})
+
 T('名字和 ID 只出现在点名的文件里，处处一致；包里没有示例数据', () => {
   const root = import.meta.dirname, rel = files().map((p) => p.slice(root.length + 1).replaceAll('\\', '/')), text = (p) => readFileSync(join(root, p), 'utf8')
   A.deepEqual(NAMES, APP); const m = JSON.parse(text('manifest.json')); A.deepEqual([m.id, m.name, m.nameEn, m.syncData], [APP.id, APP.name, APP.name, true]); A.equal(TOOL, `${APP.id.replace(/-/g, '_')}_list`)

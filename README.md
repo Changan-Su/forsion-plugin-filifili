@@ -2,16 +2,16 @@
 
 在 Forsion 里管你在追的番：看这周哪天更新、记看到第几集、打分、到点提醒、写观看笔记。资料来自 [Bangumi 番组计划](https://bgm.tv) 的公开接口，不用登录，只读不写。
 
-这是第三方插件，和 Bangumi 没有隶属关系。它不含片源，也不播放视频。
+这是第三方插件，和 Bangumi 没有隶属关系。它不含片源，自己也不播放视频；片源和播放由另一个拓展负责。
 
 ## 怎么用
 
-需要 Forsion 2.14.3 以上。装好后列表是空的。
+需要 Forsion 2.14.3 以上。装好后列表是空的，时间表先显示这一周全部在播的番。
 
 1. 点左侧栏的「Filifili」，再点「目录」。按季度、类型和排序挑，或者搜番名。
 2. 打开一部番，点「加入在看」或「想看」。左侧列表按「在看、想看、搁置、看过、抛弃」分组，在看的后面写着还差几集。
 3. 点某一集前面的圈，表示看到了这一集，前面的都算看过。再点一次最后那个圈退回一集。点错了可以在提示里撤销。
-4. 「时间表」按星期排好这周的更新，「我追的」只看列表里的，「全部」看当季所有在播的。
+4. 「时间表」按星期排好这周的更新，「我追的」只看列表里的，「全部」看当季所有在播的。加了第一部番之后缺省看「我追的」；你自己切过以后就一直按你选的。
 5. 番的「更多」菜单里打开「观看笔记」，写在右栏。可以填第几集和时间，右上角的「整理成一篇笔记」会在智库里生成一篇。
 
 **从 Bangumi 导入**：设置 → 插件设置 → Filifili，填用户名，点「读取」。只读公开的动画收藏，写入前先告诉你会加几部。不读短评和标签。
@@ -52,6 +52,23 @@
 
 桌面端带一个只读工具 `filifili_list`，Tangu 可以查你在追的番、看到第几集、已播几集、评分和笔记。它改不了你的列表。记录读不到时它会报错，不会说成空的。
 
+## 给拓展的约定
+
+拓展（比如「片源」）和 Filifili 只在同一个窗口里用事件说话，事件都发在 `window` 上，名字以 `filifili:` 开头，内容在 `detail` 里。对方当场把回答填进 `detail`，所以发完就能读。Filifili 的数据只由它自己写。
+
+| 事件 | 谁发 | `detail` |
+|---|---|---|
+| `filifili:changed` | Filifili | 画面或记录变了 |
+| `filifili:ask` | 拓展 | 发 `{ show }`，`null` 表示正开着的那部；回填 `answer`：番名、看到第几集、下一集、每集的集号、标题和播没播。没有就是 `null` |
+| `filifili:watched` | 拓展 | `{ show, episode }`，这一集看完了。只往前记，记过的和标成「看过」的不动，能撤销。收到会回填 `heard: true` |
+| `filifili:player` | Filifili | `{ show }`；能播放这部番的拓展填 `play(n)`，还可以填 `has(n)`。填了，每一集后面会多一个播放键 |
+| `filifili:refresh` | 拓展 | 请 Filifili 重画 |
+| `filifili:open` | 拓展 | `{ show }`，打开这部番的详情页 |
+
+`show` 是 Bangumi 的条目 ID，`episode` 和 `n` 是从 1 数起的第几集；显示用的集号可能不同（续作接着上一季数）。
+
+详情页里 `.ffl-src` 这一块留给拓展放自己的界面，没人用时不占地方。上面写着 `data-show-id`、`data-next-episode`、`data-next-episode-label`、`data-title`、`data-original-title`。
+
 ## 手机
 
 读过手机端的插件接口代码，还没有在真机或模拟器上跑过。
@@ -65,9 +82,9 @@
 
 ## English
 
-Filifili keeps track of the anime you watch: a weekly schedule, a seasonal catalog, episode progress, ratings, reminders and watch notes. Data comes from the public [Bangumi](https://bgm.tv) API without signing in, and nothing is written back. It is a third-party plugin, not affiliated with Bangumi. It has no video sources and does not play anything.
+Filifili keeps track of the anime you watch: a weekly schedule, a seasonal catalog, episode progress, ratings, reminders and watch notes. Data comes from the public [Bangumi](https://bgm.tv) API without signing in, and nothing is written back. It is a third-party plugin, not affiliated with Bangumi. It has no video sources and does not play anything itself; a separate add-on does that.
 
-- Requires Forsion 2.14.3 or later. The list starts empty. Open **Filifili** in the left rail, go to **Catalog**, open a show and choose **Start watching**.
+- Requires Forsion 2.14.3 or later. The list starts empty, and the schedule shows everything airing this week until you add a show. Open **Filifili** in the left rail, go to **Catalog**, open a show and choose **Start watching**.
 - Choose the circle in front of an episode to say you have watched up to it. You can undo that.
 - To bring in your public Bangumi collection, go to Settings → Plugin settings → Filifili, enter your username and choose **Read**. Shows already on your list are never changed. If a page fails, nothing is imported.
 - Reminders appear once a day (20:00 by default) while Forsion is open. Bangumi only gives the air date, not the hour.

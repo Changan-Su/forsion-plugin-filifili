@@ -324,13 +324,17 @@ const today = () => core.dayOf(new Date())
 const state = {
   doc: null, blocked: null, ready: false, day: today(),
   cal: null, calAt: 0, calErr: null, calBusy: false, errs: new Map(), busy: new Set(),
-  page: 'week', scope: 'mine', id: null, openDays: new Set(), chunk: null, nonce: 0,
+  page: 'week', scope: ['mine', 'all'].includes(readLs('scope')) ? readLs('scope') : null, id: null, openDays: new Set(), chunk: null, nonce: 0,
   cat: { q: '', season: core.seasonOf(today()), tag: '', sort: 'heat', items: [], total: 0, next: 0, phase: 'idle', err: null },
   noteScope: 'show', noteEp: null, editing: null,
 }
 const subs = new Set()
 let queued = false
-function publish() { if (queued) return; queued = true; queueMicrotask(() => { queued = false; if (!off.signal.aborted) for (const f of [...subs]) f() }) }
+function publish() { if (queued) return; queued = true; queueMicrotask(() => { queued = false; if (!off.signal.aborted) for (const f of [...subs]) f(); emit('changed') }) }
+/** 和拓展说话：同一个窗口里的事件，名字和 detail 是约定，见 README「给拓展的约定」。 */
+const emit = (name, detail) => { const d = { ...detail }; window.dispatchEvent(new CustomEvent(`${APP.id}:${name}`, { detail: d })); return d }
+/** 时间表看哪一份：用户自己选过就按他的；没选过时，一部都没加就看全部，加了就看我追的。读不出记录时不当成没加。 */
+const scope = () => state.scope ?? (state.doc && !core.listed(state.doc).length ? 'all' : 'mine')
 const set = (patch) => { Object.assign(state, patch); publish() }
 
 // ── 用户的那一份 ───────────────────────────────────────────────────────────
@@ -596,14 +600,16 @@ const blockedPart = () => (state.blocked ? [{ k: 'blocked', html: bar(errText({ 
 const skeleton = (n, cls) => `<div class="${cls}">${'<div><i class="ffl-sk ffl-skc"></i><i class="ffl-sk ffl-skt"></i></div>'.repeat(n)}</div>`
 
 function weekPage() {
-  const mine = state.scope === 'mine', doc = state.doc
+  const mine = scope() === 'mine', doc = state.doc, bare = !!doc && !core.listed(doc).length
   const head = {
-    k: 'head', cls: 'ffl-head', sig: `${state.scope}${L(1, 2)}${state.nonce}`,
+    k: 'head', cls: 'ffl-head', sig: `${scope()}${L(1, 2)}${state.nonce}`,
     html: `<div class="ffl-seg"></div><b>${esc(L(`${seasonText(core.seasonOf(state.day)).replace(' ', ' 年')}番`, seasonText(core.seasonOf(state.day))))}</b><span class="ffl-sp"></span>${ib('remind', 'bell', L('更新提醒', 'Reminders'))}${ib('refresh', 'refresh', L('刷新', 'Refresh'))}`,
-    live: (el) => control(el.firstChild, { type: 'segmented', value: state.scope, label: L('范围', 'Range'), options: [{ value: 'mine', label: L('我追的', 'Mine') }, { value: 'all', label: L('全部', 'All') }], onChange: (v) => set({ scope: v }) }),
+    live: (el) => control(el.firstChild, { type: 'segmented', value: scope(), label: L('范围', 'Range'), options: [{ value: 'mine', label: L('我追的', 'Mine') }, { value: 'all', label: L('全部', 'All') }], onChange: (v) => { writeLs('scope', v); set({ scope: v }) } }),
   }
   const warn = state.calErr && state.cal ? [{ k: 'warn', html: bar(`${errText(state.calErr)}${L(`下面是${savedAt()}存下的时间表。`, ` Showing the schedule saved ${savedAt()}.`)}`, btn('refresh', L('重试', 'Retry'))) }] : []
-  const top = [head, ...blockedPart(), ...warn]
+  // 一部都没加时直接给全部，顶上说清楚怎么开始
+  const start = !mine && bare ? [{ k: 'start', html: bar(L('这是今天前后全部在播的番。点开一部，加入在看。', 'Everything airing this week. Open a show to start watching it.'), btn('import', L('从 Bangumi 导入', 'Import from Bangumi'))) }] : []
+  const top = [head, ...blockedPart(), ...start, ...warn]
   if (!state.ready) return [head, { k: 'grid', html: skeleton(7, 'ffl-week') }]
   if (mine && !doc) return top
   if (mine && !core.listed(doc).length) return [...top, emptyPart('empty', {
@@ -614,7 +620,7 @@ function weekPage() {
   const cols = core.myWeek(doc || core.blank(), infoOf, state.cal, state.day)
   if (mine && !cols.some((c) => c.items.length)) {
     if (state.busy.size || state.calBusy || mineRun) return [...top, { k: 'grid', html: skeleton(7, 'ffl-week') }]
-    return [...top, emptyPart('empty', { icon: 'calendar-days', title: L('这一周没有你追的番更新', 'None of your shows air this week'), line: L('左边是你的全部番剧。', 'Your whole list is on the left.'), action: { label: L('看全部时间表', 'See the full schedule'), run: () => set({ scope: 'all' }) } })]
+    return [...top, emptyPart('empty', { icon: 'calendar-days', title: L('这一周没有你追的番更新', 'None of your shows air this week'), line: L('左边是你的全部番剧。', 'Your whole list is on the left.'), action: { label: L('看全部时间表', 'See the full schedule'), run: () => { writeLs('scope', 'all'); set({ scope: 'all' }) } } })]
   }
   const card = ({ id, n }, day) => {
     const info = infoOf(id), rec = core.recOf(doc, id), seenIt = n && core.progress(rec) >= n, left = n ? n - core.progress(rec) : 0
@@ -696,14 +702,15 @@ function detailPage() {
   const wait = !info?.list && state.busy.has(id) // 分集还在取，不知道哪些没播，先不让点；取不到就照样能点
   const canNext = !wait && rec && rec.s !== 'done' && (left > 0 || (left === null && (!total || p < total)))
   const prog = rec ? [{ k: 'prog', cls: 'ffl-pg', html: `<div><span>${esc(say)}</span>${total ? `<i class="ffl-tr"><i style="width:${Math.min(100, ((rec.s === 'done' ? total : p) / total) * 100)}%"></i></i>` : ''}</div>${canNext ? btn(`mark:${p + 1}`, L(`${epText(info, p + 1)}看完了`, `Watched ${epText(info, p + 1)}`), 'check') : rec.s === 'doing' && total && p >= total ? btn('finish', L('标成看过', 'Mark as watched'), 'check') : ''}` }] : []
-  // 给以后的拓展「片源」留的位置：类名和这几个属性是约定，别改名。没人往里插东西时不占地方。
+  // 给拓展「片源」留的位置：类名和这几个属性是约定，别改名。没人往里插东西时不占地方。
   const nextEp = total ? Math.min(total, p + 1) : p + 1
   const src = { k: 'src', cls: 'ffl-src', attrs: { 'data-show-id': id, 'data-next-episode': nextEp, 'data-next-episode-label': core.epNo(info, nextEp), 'data-title': info?.n || rec?.n || '', 'data-original-title': info?.o || rec?.o || '' } }
   const n = Math.max(total, rec?.s === 'done' ? 0 : p), chunks = n > CHUNK + 20 ? Math.ceil(n / CHUNK) : 1, chunk = chunks > 1 ? Math.min(chunks - 1, state.chunk ?? Math.floor(Math.min(p, n - 1) / CHUNK)) : 0
+  const player = emit('player', { show: id }) // 有拓展能播放这部番时，每集多一个播放键
   const rows = Array.from({ length: chunks > 1 ? Math.min(CHUNK, n - chunk * CHUNK) : n }, (_, i) => chunk * CHUNK + i + 1).map((i) => {
     const e = list[i - 1], done = i <= p, future = !done && (wait || (aired !== null && i > aired))
     const t = e ? (L(1, 0) ? e[3] || e[2] : e[2] || e[3]) : ''
-    return `<div class="ffl-ep${done ? ' ffl-seen' : ''}${future ? ' ffl-fut' : ''}"><button type="button" class="ffl-ck" data-act="mark:${i}"${future ? ' disabled' : ''} aria-pressed="${done}" aria-label="${esc(L(`看到${epText(info, i)}`, `Watched up to ${epText(info, i)}`))}">${done ? ic('check', 13) : ''}</button><b>${esc(core.epNo(info, i))}</b><span>${esc(t || (future && !wait ? L('未播出', 'Not aired') : ''))}</span><small>${e?.[1] ? esc(e[1] === state.day ? L('今天', 'Today') : dateText(e[1])) : ''}</small></div>`
+    return `<div class="ffl-ep${done ? ' ffl-seen' : ''}${future ? ' ffl-fut' : ''}"><button type="button" class="ffl-ck" data-act="mark:${i}"${future ? ' disabled' : ''} aria-pressed="${done}" aria-label="${esc(L(`看到${epText(info, i)}`, `Watched up to ${epText(info, i)}`))}">${done ? ic('check', 13) : ''}</button><b>${esc(core.epNo(info, i))}</b><span>${esc(t || (future && !wait ? L('未播出', 'Not aired') : ''))}</span><small>${e?.[1] ? esc(e[1] === state.day ? L('今天', 'Today') : dateText(e[1])) : ''}</small>${player.play ? (future || player.has?.(i) === false ? '<i class="ffl-ibx"></i>' : ib(`play:${i}`, 'play', L(`播放${epText(info, i)}`, `Play ${epText(info, i)}`))) : ''}</div>`
   }).join('')
   const eps = n ? [{ k: 'eps', sig: `${chunks}${chunk}${L(1, 2)}`, html: `<div class="ffl-sh"><h3>${esc(L('分集', 'Episodes'))}</h3><span class="ffl-chunk"></span><span class="ffl-sp"></span><small>${esc(L('点圈标记看到哪一集', 'Tap a circle to mark progress'))}</small></div><div class="ffl-eps">${rows}</div>`,
     live: (el) => (chunks > 1 ? control(el.querySelector('.ffl-chunk'), { type: 'select', value: String(chunk), label: L('分集范围', 'Episode range'), options: Array.from({ length: chunks }, (_, i) => ({ value: String(i), label: `${i * CHUNK + 1}–${Math.min(n, (i + 1) * CHUNK)}` })), onChange: (v) => set({ chunk: Number(v) }) }) : undefined) }]
@@ -723,11 +730,30 @@ async function mark(id, n) {
   const show = showOf(id), had = core.progress(state.doc && core.recOf(state.doc, id)), to = n === had ? n - 1 : n
   const r = await edit(core.mark(show, to, Date.now()))
   if (!r?.after) return
+  progressToast(id, to, r)
+}
+function progressToast(id, to, r) {
   const before = r.before.shows[String(id)], after = r.after.shows[String(id)]
   keepCover(id)
   toast(to ? L(`看到${epText(infoOf(id), to)}`, `Watched up to ${epText(infoOf(id), to)}`) : L('记成还没开始看', 'Marked as not started'), {
     key: 'progress', undo: true, action: { label: L('撤销', 'Undo'), async run() { const u = await edit(core.undo(id, before, after)); if (u && !u.after) toast(L('这部番之后又改过，没有撤销。', 'This show changed again since, so nothing was undone.'), { key: 'progress' }) } },
   })
+}
+/** 看完了一集（拓展发来的）：只往前记，记过的、标成看过的不动。能撤销，办法和点圈一样。 */
+async function finishEpisode(id, n) {
+  const show = showOf(id), to = Math.min(n, core.totalOf(infoOf(id)) || n)
+  const r = await edit((doc) => { const rec = core.recOf(doc, id); return rec && (rec.s === 'done' || core.progress(rec) >= to) ? null : core.mark(show, to, Date.now())(doc) })
+  if (r?.after) progressToast(id, to, r)
+}
+/** 拓展要的一部番：名字、看到哪、有哪些集。 */
+function describe(id) {
+  const info = infoOf(id), rec = state.doc && core.recOf(state.doc, id)
+  if (!info && !rec) return null
+  const p = core.progress(rec), total = core.totalOf(info), aired = core.airedOf(info, state.day), count = Math.max(total, p, info?.list?.length || 0)
+  return {
+    id, title: info?.n || rec?.n || info?.o || rec?.o || '', original: info?.o || rec?.o || '', listed: !!rec, watched: rec?.s === 'done' ? total || p : p, next: total ? Math.min(total, p + 1) : p + 1, total,
+    episodes: Array.from({ length: count }, (_, i) => { const e = info?.list?.[i]; return { n: i + 1, label: String(core.epNo(info, i + 1)), title: e ? (L(1, 0) ? e[3] || e[2] : e[2] || e[3]) || '' : '', aired: !(aired !== null && i + 1 > aired) } }),
+  }
 }
 async function removeShow(id) {
   const n = core.notesOf(state.doc, id).length, t = titleOf(id)
@@ -758,7 +784,8 @@ function act(raw, el) {
   ;({
     open: () => openShow(Number(x)), day: () => { state.openDays.add(Number(x)); publish() }, more20: () => findShows(true),
     refresh: () => { refreshCal(true); refreshMine(true) }, again: () => refreshShow(id, true).catch(() => {}), reload: () => load(),
-    remind: () => ctx.app.openSettings?.(`fplugin:${APP.id}`),
+    remind: () => ctx.app.openSettings?.(`fplugin:${APP.id}`), import: () => importDialog(),
+    play: () => emit('player', { show: id }).play?.(Number(x)),
     mark: () => mark(id, Number(x)), track: () => edit(core.setStatus(showOf(id), x, Date.now())).then((r) => { if (r?.after) { remember(infoOf(id) || showOf(id)); keepCover(id) } }),
     finish: () => edit(core.setStatus(showOf(id), 'done', Date.now())), bell: () => edit(core.setBell(showOf(id), !core.bellOn(core.recOf(state.doc, id)), Date.now())),
     rate: () => rateMenu(el, id), menu: () => moreMenu(el, id),
@@ -931,7 +958,7 @@ const CSS_TEXT = `
 .ffl-pg{display:flex;align-items:center;gap:20px;padding-top:22px;min-height:52px}.ffl-pg>div{flex:1;min-width:0}.ffl-tr{display:block;height:4px;border-radius:2px;background:var(--overlay-medium);margin-top:8px;overflow:hidden}.ffl-tr i{display:block;height:100%;border-radius:2px;background:var(--accent-ink)}
 .ffl-src:not(:empty){padding-top:26px}
 .ffl-sh{display:flex;align-items:center;gap:8px;min-height:28px;margin:26px 0 6px}.ffl-nh .ffl-sh{margin-top:0}.ffl-sh h3{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ffl-eps{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 28px}.ffl-ep{display:flex;align-items:center;gap:10px;height:36px;min-width:0}.ffl-ep>b{min-width:18px;font-weight:600;font-variant-numeric:tabular-nums}.ffl-ep>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ffl-ep small{white-space:nowrap}
+.ffl-eps{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 28px}.ffl-ep{display:flex;align-items:center;gap:10px;height:36px;min-width:0}.ffl-ep>b{min-width:18px;font-weight:600;font-variant-numeric:tabular-nums}.ffl-ep>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ffl-ep small{white-space:nowrap}.ffl-ibx{width:28px;flex:none}
 .ffl-ck{position:relative;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--text-faint);flex:none}.ffl-ck::before{content:"";position:absolute;inset:-9px}.ffl-ck:hover{background:var(--overlay-light)}.ffl-ck:disabled{opacity:.35;cursor:default}
 .ffl-seen .ffl-ck{background:var(--overlay-medium);box-shadow:none;color:var(--text-muted)}.ffl-seen>span,.ffl-seen>b,.ffl-fut>span,.ffl-fut>b{color:var(--text-muted);font-weight:400}
 .ffl-syn{line-height:var(--reading-line-height, 1.75);max-width:640px;white-space:pre-line;overflow-wrap:anywhere}
@@ -1030,6 +1057,14 @@ const go = (page) => { set({ page }); ctx.openView('main') }
 ctx.registerCommand({ id: `${APP.id}.open`, title: () => L(`${APP.name}：时间表`, `${APP.name}: Schedule`), run: () => go('week') })
 ctx.registerCommand({ id: `${APP.id}.catalog`, title: () => L(`${APP.name}：目录`, `${APP.name}: Catalog`), run: () => go('catalog') })
 ctx.registerCommand({ id: `${APP.id}.import`, title: () => L(`${APP.name}：从 Bangumi 导入`, `${APP.name}: Import from Bangumi`), run: () => importDialog() })
+
+// 拓展的事件。detail 由对方建好，这边当场填进去
+const hear = (name, fn) => window.addEventListener(`${APP.id}:${name}`, (e) => { if (core.isObj(e.detail)) fn(e.detail) }, { signal: off.signal })
+const idOf = (v) => (Number.isInteger(v) && v > 0 ? v : null)
+hear('ask', (d) => { const id = d.show === null ? (state.page === 'detail' ? state.id : null) : idOf(d.show); d.answer = id && describe(id) })
+hear('watched', (d) => { const id = idOf(d.show), n = idOf(d.episode); if (id && n) { d.heard = true; finishEpisode(id, n) } })
+hear('refresh', () => publish())
+hear('open', (d) => { const id = idOf(d.show); if (id) { openShow(id); ctx.openView('main') } })
 
 const boot = Promise.all([loadCache(), load()]).then(publish)
 const offLocale = ctx.subscribeLocale?.(() => publish())

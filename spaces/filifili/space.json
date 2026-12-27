@@ -3,7 +3,7 @@
   "name": { "zh": "Filifili", "en": "Filifili" },
   "icon": "video",
   "iconFile": "icon.svg",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "layout": {
     "left": [{ "type": "workspace", "params": { "mode": "plugin:filifili:list" }, "pinned": true }],
     "main": [{ "type": "plugin:filifili:main", "mainPage": true, "pinned": true }],
