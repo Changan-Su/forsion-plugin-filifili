@@ -166,7 +166,7 @@ const core = (() => {
 
   // ── 用户的那一份 ─────────────────────────────────────────────────────────
   // { v: 1, shows: { [Bangumi 条目 ID]: { s 状态, p 看到第几集, r 评分, bell 提醒, n 译名, o 原名, at 加入, up 改动 } },
-  //   notes: [{ id, show, ep, t 时间点, x 正文, at }], prefs: { … } }
+  //   notes: [{ id, show, ep, t 时间点, x 正文（有截图可空）, p?: { w, h } 截图尺寸, at }], prefs: { … } }
   // 译名和原名留在这里，是因为条目没了、缓存清了之后还得认得出是哪部。认不得的字段原样留着。
   const VERSION = 1, LIMIT = 500 * 1024 // 宿主同步单份上限 512 KB
   const blank = () => ({ v: VERSION, shows: {}, notes: [], prefs: {} })
@@ -198,11 +198,12 @@ const core = (() => {
   /** 撤销：只有这部番还是那次操作留下的样子才放回去，之后又改过就不动，返回 null。 */
   const undo = (id, before, after) => (doc) => (JSON.stringify(doc.shows[String(id)]) !== JSON.stringify(after) ? null : before === undefined ? drop(doc, id) : put(doc, id, before))
   const remove = (id) => (doc) => (Object.hasOwn(doc.shows, String(id)) ? { ...drop(doc, id), notes: doc.notes.filter((x) => !(isObj(x) && x.show === id)) } : null)
-  /** 移出的撤销：这部番没被重新加过才放回去；笔记按 ID 补缺的。 */
+  /** 重新加过的番保留现状，撤销只补回缺的笔记。 */
   const restore = (id, rec, notes) => (doc) => {
-    if (Object.hasOwn(doc.shows, String(id))) return null
-    const have = new Set(doc.notes.map((x) => isObj(x) && x.id))
-    return { ...put(doc, id, rec), notes: [...doc.notes, ...notes.filter((x) => !have.has(x.id))] }
+    const back = Object.hasOwn(doc.shows, String(id)), have = new Set(doc.notes.map((x) => x?.id))
+    const missing = notes.filter((x) => !have.has(x.id))
+    if (back && !missing.length) return null
+    return { ...(back ? doc : put(doc, id, rec)), notes: [...doc.notes, ...missing] }
   }
   const notesOf = (doc, id) => doc.notes.filter((x) => isObj(x) && x.show === id && typeof x.x === 'string')
   const addNote = (note) => (doc) => (doc.notes.some((x) => isObj(x) && x.id === note.id) ? null : { ...doc, notes: [...doc.notes, note] })
@@ -277,7 +278,7 @@ const core = (() => {
           airDates: info?.list?.some((e) => e[1]) ? info.list.map((e) => e[1]) : null, updatedAt: Number.isFinite(r.up) ? new Date(r.up).toISOString() : null,
         }
       }),
-      notes: doc.notes.filter((x) => isObj(x) && typeof x.x === 'string').map((x) => ({ showId: x.show, episode: count(x.ep) || null, time: str(x.t) || null, text: x.x, writtenAt: Number.isFinite(x.at) ? new Date(x.at).toISOString() : null })),
+      notes: doc.notes.filter((x) => isObj(x) && typeof x.x === 'string').map((x) => ({ showId: x.show, episode: count(x.ep) || null, time: str(x.t) || null, text: x.x, hasScreenshot: !!x.p, writtenAt: Number.isFinite(x.at) ? new Date(x.at).toISOString() : null })),
     }
   }
 
@@ -290,23 +291,32 @@ const core = (() => {
     if (!m || (m[1] && Number(m[2]) > 59)) return null
     return m[1] ? `${Number(m[1])}:${two(m[2])}:${m[3]}` : `${two(Number(m[2]))}:${m[3]}`
   }
+  const clockAt = (seconds) => {
+    const n = Math.floor(Number(seconds))
+    if (!Number.isFinite(n) || n < 0) return null
+    const h = Math.floor(n / 3600), m = Math.floor(n / 60) % 60, s = n % 60
+    return h ? `${h}:${two(m)}:${two(s)}` : `${two(m)}:${two(s)}`
+  }
   const seconds = (t) => str(t).split(':').reduce((n, x) => n * 60 + (Number(x) || 0), 0)
   const byTime = (a, b) => seconds(a.t) - seconds(b.t) || (a.at || 0) - (b.at || 0)
   /** 文件名：去掉各系统不收的字符和会断掉双链的字符。 */
   const fileName = (v) => { const s = line(v).replace(/[\\/:*?"<>|#^[\]\u0000-\u001f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, 80).trim(); return !s || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(s) ? `${s || 'note'} 1` : s }
-  function noteBody(notes, info, w) {
+  function noteBody(notes, info, w, imagePath) {
     const eps = [...new Set(notes.map((x) => count(x.ep)))].sort((a, b) => a - b)
     return `${eps.map((ep) => {
       const e = info?.list?.[ep - 1], title = e ? line(w.zh ? e[3] || e[2] : e[2] || e[3]) : ''
       const head = ep ? `## ${w.ep(epNo(info, ep))}${title ? ` ${title}` : ''}` : `## ${w.whole}`
-      return [head, ...notes.filter((x) => count(x.ep) === ep).sort(byTime).map((x) => `${x.t ? `**${x.t}** ` : ''}${x.x.trim()}`)].join('\n\n')
+      return [head, ...notes.filter((x) => count(x.ep) === ep).sort(byTime).map((x) => {
+        const path = x.p && imagePath?.(x), line = [x.t ? `**${x.t}**` : '', x.x.trim()].filter(Boolean).join(' ')
+        return [path && `![](${path})`, line].filter(Boolean).join('\n\n') || (w.zh ? '（未附截图）' : '(Screenshot omitted)')
+      })].join('\n\n')
     }).join('\n\n')}\n`
   }
 
   return {
     isObj, fail, dayOf, isDay, addDays, weekday, weekOf, seasonOf, shiftSeason, seasonRange, cover, toShow, toEpisodes, toCalendar, toCollection, userName, client,
     STATUS, LIMIT, blank, parse, sizeOf, recOf, listed, progress, bellOn, setStatus, setRate, setBell, mark, undo, remove, restore, notesOf, addNote, editNote, dropNote, setPref, importPlan, importMerge,
-    totalOf, airedOf, leftOf, epNo, nextOf, myWeek, dueToday, snapshot, clock, byTime, fileName, noteBody,
+    totalOf, airedOf, leftOf, epNo, nextOf, myWeek, dueToday, snapshot, clock, clockAt, byTime, fileName, noteBody,
   }
 })()
 
@@ -326,7 +336,7 @@ const state = {
   cal: null, calAt: 0, calErr: null, calBusy: false, errs: new Map(), busy: new Set(),
   page: 'week', scope: ['mine', 'all'].includes(readLs('scope')) ? readLs('scope') : null, id: null, openDays: new Set(), chunk: null, nonce: 0,
   cat: { q: '', season: core.seasonOf(today()), tag: '', sort: 'heat', items: [], total: 0, next: 0, phase: 'idle', err: null },
-  noteScope: 'show', noteEp: null, editing: null,
+  noteScope: 'show', noteTarget: null, noteJust: null,
 }
 const subs = new Set()
 let queued = false
@@ -347,7 +357,7 @@ function locked(fn) {
   return p
 }
 let broken = false, loadedAt = 0
-async function read() {
+async function read(keepNull = false) {
   if (!ctx.loadData || !ctx.saveData) throw core.fail('no-storage')
   let raw
   try { raw = await ctx.loadData() } catch (e) {
@@ -355,11 +365,11 @@ async function read() {
     if (e?.code === 'plugin-data-unreadable') { broken = true; throw core.fail('unreadable') }
     throw core.fail('read-failed')
   }
-  return core.parse(raw)
+  return keepNull && raw == null ? null : core.parse(raw)
 }
 function adopt(doc) { state.doc = doc; state.ready = true; state.blocked = broken ? 'restart' : null; loadedAt = Date.now(); share(); publish() }
 function block(e) { state.ready = true; state.blocked = e.code || 'read-failed'; share(); publish() }
-const load = () => locked(async () => { try { adopt(await read()) } catch (e) { block(e) } })
+const load = () => locked(async () => { try { const doc = await read(true); adopt(doc ?? core.blank()); return doc } catch (e) { block(e) } })
 /** 改用户内容的唯一入口。op 收到刚读出来的那份，返回改好的，或 null = 不用写。 */
 const change = (op) => locked(async () => {
   if (broken) throw core.fail('restart')
@@ -403,6 +413,16 @@ const opened = new Set(), covers = new Set()
 const infoOf = (id) => cache[id] || seen.get(id) || null
 const store = ctx.storage
 let cacheTimer
+let shotCleanupStarted = false
+
+const noteTarget = () => state.noteTarget ?? state.id
+const shotPath = (id) => `shots/${id}.jpg`
+const validShotId = (id) => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)
+const goodSize = (n) => Number.isSafeInteger(n) && n > 0
+const validShot = (x) => validShotId(x.id) && goodSize(x.p?.w) && goodSize(x.p?.h)
+function shotUrl(x) {
+  try { return (validShot(x) && store?.url?.(shotPath(x.id))) || '' } catch { return '' }
+}
 function saveCache() {
   clearTimeout(cacheTimer)
   cacheTimer = setTimeout(async () => {
@@ -421,6 +441,44 @@ async function loadCache() {
   if (a && core.isObj(a.shows)) cache = { ...Object.fromEntries(Object.entries(a.shows).filter(([, x]) => okay(x))), ...cache }
   if (b && core.isObj(b.days) && Object.values(b.days).every((d) => Array.isArray(d) && d.every(okay)) && !state.cal) { state.cal = b.days; state.calAt = Number(b.at) || 0 }
   for (const f of c) covers.add(f.name)
+}
+// 文件可能比删除笔记早很多。首次见到无引用后再留七天，撤销仍能找回原图。
+function cleanShots() {
+  const stopped = () => broken || state.blocked || off.signal.aborted
+  if (!MAIN || !store || shotCleanupStarted || stopped()) return
+  shotCleanupStarted = true
+  return locked(async () => {
+    const checked = async () => { try { return await read(true) } catch (e) { block(e); return null } }
+    if (stopped()) return
+    const first = await checked()
+    if (!first || stopped()) return
+    const entries = await store.list('shots')
+    if (stopped()) return
+    const cachePath = 'cache/shot-orphans.json', now = Date.now(), cutoff = now - 7 * 86400000
+    let prior = {}
+    try {
+      const saved = JSON.parse(await store.readText(cachePath))
+      if (core.isObj(saved) && Object.entries(saved).every(([id, t]) => validShotId(id) && goodSize(t) && t <= now)) prior = saved
+    } catch { /* 无法确认首次发现的时间，从今天重新计时 */ }
+    if (stopped()) return
+    const last = await checked()
+    if (!last || stopped()) return
+    const refs = new Set([...first.notes, ...last.notes].map((x) => typeof x?.id === 'string' && x.id.toLowerCase()))
+    const next = {}, expired = []
+    for (const f of entries) {
+      if (f?.kind !== 'file' || typeof f.name !== 'string' || !f.name.endsWith('.jpg')) continue
+      const id = f.name.slice(0, -4)
+      if (!validShotId(id) || refs.has(id)) continue
+      next[id] = prior[id] ?? now
+      if (next[id] < cutoff && Number.isFinite(f.mtime) && f.mtime > 0 && f.mtime < cutoff) expired.push(id)
+    }
+    if (stopped()) return
+    await store.write(cachePath, JSON.stringify(next))
+    for (const id of expired) {
+      if (stopped()) return
+      await store.remove(shotPath(id))
+    }
+  }).catch(() => {})
 }
 /** 记下资料。没进列表的只留在内存，打开过详情的才落盘。 */
 function remember(show, more) {
@@ -575,17 +633,23 @@ function pane(root) {
       let prev = null
       for (const s of list) {
         let p = parts.get(s.k)
-        if (!p) { p = { el: document.createElement('div'), sig: null }; p.el.className = s.cls || 'ffl-part'; parts.set(s.k, p); prev ? prev.after(p.el) : root.prepend(p.el) }
+        if (!p) { p = { el: document.createElement('div'), sig: null }; p.el.className = s.cls || 'ffl-part'; parts.set(s.k, p) }
+        if ((prev ? prev.nextElementSibling : root.firstElementChild) !== p.el) prev ? prev.after(p.el) : root.prepend(p.el)
         prev = p.el
         for (const [a, v] of Object.entries(s.attrs || {})) if (p.el.getAttribute(a) !== String(v)) p.el.setAttribute(a, v)
         const sig = `${s.html ?? ''}\n${s.sig ?? ''}`
-        if (s.html === undefined || sig === p.sig) continue
-        const had = p.el.contains(document.activeElement) ? document.activeElement.dataset.act : null
+        if (s.html === undefined || sig === p.sig) { s.sync?.(p.el); continue }
+        const active = p.el.contains(document.activeElement) && document.activeElement
+        const had = active && active.dataset.act, input = active && active.dataset.in
         p.off?.(); p.off = null; p.sig = sig; p.el.innerHTML = s.html
         for (const i of p.el.querySelectorAll('[data-ic]')) { const svg = ctx.ui?.icon?.(i.dataset.ic, { size: Number(i.dataset.size) }); if (svg) i.replaceChildren(svg) }
         const offs = [...p.el.querySelectorAll('[data-tip]')].map((e) => ctx.ui?.attachTooltip?.(e, e.dataset.tip)).filter(Boolean).map((h) => () => h.dispose())
         const live = s.live?.(p.el); if (live) offs.push(live)
         p.off = () => offs.forEach((f) => f())
+        if (input) {
+          const field = p.el.querySelector(`[data-in="${CSS.escape(input)}"]`)
+          field?.focus({ preventScroll: true }); field?.setSelectionRange(active.selectionStart, active.selectionEnd, active.selectionDirection)
+        }
         if (had) p.el.querySelector(`[data-act="${CSS.escape(had)}"]`)?.focus({ preventScroll: true })
       }
     },
@@ -719,9 +783,11 @@ function detailPage() {
     ...(info?.sum ? [{ k: 'about', html: `<div class="ffl-sh"><h3>${esc(L('简介', 'About'))}</h3></div><p class="ffl-syn">${esc(info.sum)}</p>` }] : [])]
 }
 
+let navigation = 0
 function openShow(id) {
+  navigation++
   opened.add(id); if (seen.has(id)) { cache[id] = seen.get(id); seen.delete(id) }
-  set({ page: 'detail', id, chunk: null, noteEp: null, editing: null })
+  set({ page: 'detail', id, noteTarget: null, noteJust: null, chunk: null })
   refreshShow(id).catch(() => {})
 }
 
@@ -774,7 +840,7 @@ function rateMenu(el, id) {
 function moreMenu(el, id) {
   const t = titleOf(id), listed = state.doc && core.recOf(state.doc, id)
   ctx.ui.contextMenu({ anchor: el, align: 'end' }, [
-    { label: L('观看笔记', 'Watch notes'), icon: 'notebook-pen', run: () => openNotes() },
+    { label: L('观看笔记', 'Watch notes'), icon: 'notebook-pen', run: () => { navigation++; set({ noteTarget: null, noteJust: null }); openNotes() } },
     ...(ctx.tangu?.startChat ? [{ label: L('问 Tangu', 'Ask Tangu'), icon: 'bot', async run() { const r = await ctx.tangu.startChat({ prompt: L(`看看${APP.name}里《${t}》的进度和观看笔记，帮我整理一下。`, `Look at my progress and watch notes for "${t}" in ${APP.name} and sum them up.`) }); if (r && r.ok === false) toast(L('没能打开对话。', "The chat couldn't be opened."), { level: 'error' }) } }] : []),
     { label: L('在 Bangumi 打开', 'Open on Bangumi'), icon: 'external-link', run: () => window.open(`https://bgm.tv/subject/${id}`, '_blank', 'noopener') },
     { label: L('更新资料', 'Refresh details'), icon: 'refresh', run: () => refreshShow(id, true).catch((e) => toast(errText(e), { level: 'warning', key: 'error' })) },
@@ -796,82 +862,247 @@ function act(raw, el) {
 
 // ── 观看笔记 ───────────────────────────────────────────────────────────────
 const openNotes = () => ctx.openView('notes', { location: 'right' })
-const drafts = new Map() // 每部番没记下的草稿，右栏关了再开还在
+const pickers = new WeakMap()
+const drafts = new Map(), edits = new Map() // 每部番没记下的草稿，右栏关了再开还在
+function canJump(player, x) {
+  const aired = core.airedOf(infoOf(x.show), state.day)
+  return typeof player.seek === 'function' && idOf(x.ep) && hasEpisode(x.show, x.ep) && (aired === null || x.ep <= aired) && player.has?.(x.ep) !== false
+}
 function notesPage() {
-  const id = state.id
+  const id = noteTarget()
   if (!id) return [emptyPart('empty', { icon: 'notebook-pen', title: L('先打开一部番', 'Open a show first'), line: L('笔记跟着正在看的那部番走。', 'Notes follow the show you have open.') })]
   if (!state.doc) return blockedPart()
-  const info = infoOf(id), rec = core.recOf(state.doc, id), all = core.notesOf(state.doc, id).sort((a, b) => (b.ep || 0) - (a.ep || 0) || core.byTime(a, b))
-  const ep = state.noteEp ?? core.progress(rec), one = state.noteScope === 'ep', ls = one ? all.filter((x) => (x.ep || 0) === ep) : all
-  const where = (n) => (n ? epText(info, n) : L('整部番', 'Whole show')), max = Math.min(5000, Math.max(core.totalOf(info), core.progress(rec), ...all.map((x) => x.ep || 0)))
+  const info = infoOf(id), rec = core.recOf(state.doc, id), all = core.notesOf(state.doc, id).sort((a, b) => (b.ep || 0) - (a.ep || 0) || core.byTime(b, a))
+  const ep = drafts.get(id)?.ep ?? core.progress(rec), one = state.noteScope === 'ep', ls = one ? all.filter((x) => (x.ep || 0) === ep) : all
+  const where = (n) => (n ? epText(info, n) : L('整部番', 'Whole show')), max = Math.min(5000, Math.max(ep, core.totalOf(info), core.progress(rec), ...all.map((x) => x.ep || 0)))
   const opts = [{ value: '0', label: where(0) }, ...Array.from({ length: max }, (_, i) => ({ value: String(max - i), label: where(max - i) }))]
+  const player = emit('player', { show: id }), editing = edits.get(id)
+  const prompt = player.now?.() ? L('记一笔，会带上当前时间', 'Add a note with the current time') : L('记一笔，时间点可以不填', 'Add a note. The time is optional.')
+  const shotPart = (x) => {
+    if (!x.p) return ''
+    const src = shotUrl(x), alt = L(`${where(x.ep)} ${x.t || ''} 截图`, `Screenshot from ${where(x.ep)} ${x.t || ''}`)
+    return src ? `<button type="button" class="ffl-shot" data-act="zoom" style="aspect-ratio:${x.p.w}/${x.p.h}"><img src="${esc(src)}" alt="${esc(alt)}" loading="lazy" decoding="async"></button>` : `<div class="ffl-shot-missing">${esc(L('截图不在这台电脑上', 'This screenshot is not on this computer'))}</div>`
+  }
+  const textPart = (x) => x.x ? `<span>${esc(x.x)}</span>` : x.p ? `<button type="button" class="ffl-note-placeholder" data-act="nedit:${esc(x.id)}">${esc(L('写点什么', 'Write something'))}</button>` : ''
+  const timePart = (x) => x.t ? (canJump(player, x) ? `<button type="button" class="ffl-note-time" data-act="ntime:${esc(x.id)}">${esc(x.t)}</button>` : `<small class="ffl-tc">${esc(x.t)}</small>`) : ''
   const head = { k: 'head', cls: 'ffl-nh', sig: `${state.noteScope}${ep}`, html: `<div class="ffl-sh"><h3>${esc(titleOf(id))}</h3><span class="ffl-sp"></span>${all.length ? ib('tonote', 'notebook-text', L('整理成一篇笔记', 'Turn into a note')) : ''}</div><span></span>`,
     live: (el) => control(el.lastChild, { type: 'segmented', value: state.noteScope, label: L('范围', 'Range'), options: [{ value: 'show', label: L('全部', 'All') }, { value: 'ep', label: where(ep) }], onChange: (v) => set({ noteScope: v }) }) }
-  const row = (x) => (state.editing === x.id
-    ? `<div class="ffl-note" data-note="${esc(x.id)}"><div class="ffl-row"><input class="ffl-in ffl-time" data-in="etime" value="${esc(x.t || '')}" placeholder="00:00" aria-label="${esc(L('时间点', 'Time'))}"></div><textarea class="ffl-in" data-in="etext" rows="4" aria-label="${esc(L('笔记', 'Note'))}">${esc(x.x)}</textarea><div class="ffl-row">${btn(`esave:${x.id}`, L('存下', 'Save'), '', 'primary')}${btn('ecancel', L('取消', 'Cancel'))}</div></div>`
-    : `<div class="ffl-note" data-note="${esc(x.id)}"><p>${one ? '' : `<small>${esc(where(x.ep))}</small>`}${x.t ? `<small class="ffl-tc">${esc(x.t)}</small>` : ''}<span>${esc(x.x)}</span></p>${ib(`nmenu:${x.id}`, 'more', L('更多', 'More'))}</div>`)
-  const input = { k: 'input', cls: 'ffl-new', sig: `${id}${ep}${max}${L(1, 2)}`, html: `<div class="ffl-row"><span class="ffl-pick"></span><input class="ffl-in ffl-time" data-in="time" placeholder="00:00" aria-label="${esc(L('时间点，可以不填', 'Time, optional'))}"></div><textarea class="ffl-in" data-in="note" rows="3" placeholder="${esc(L('记一笔。时间点可以不填。', 'Add a note. The time is optional.'))}" aria-label="${esc(L('笔记', 'Note'))}"></textarea><div class="ffl-row"><span class="ffl-sp"></span>${btn('addnote', L('记下', 'Add'), '', 'primary')}</div>`,
-    live: (el) => { const d = drafts.get(id) || {}; el.querySelector('[data-in=time]').value = d.t || ''; el.querySelector('[data-in=note]').value = d.x || ''; return control(el.querySelector('.ffl-pick'), { type: 'select', value: String(ep), label: L('第几集', 'Episode'), options: opts, onChange: (v) => set({ noteEp: Number(v) }) }) } }
-  return [head, ...blockedPart(), { k: 'list', cls: 'ffl-nl', html: ls.length ? ls.map(row).join('') : `<p class="ffl-mut">${esc(one ? L('这一集还没有笔记。', 'No notes for this episode yet.') : L('还没有笔记。', 'No notes yet.'))}</p>` }, input]
+  const row = (x) => (editing && editing.id === x.id
+    ? `<div class="ffl-note" data-note="${esc(x.id)}">${shotPart(x)}<div class="ffl-note-body ffl-edit"><div class="ffl-row"><input class="ffl-in ffl-time" data-in="etime" placeholder="00:00" aria-label="${esc(L('时间点', 'Time'))}"></div><textarea class="ffl-in" data-in="etext" rows="4" aria-label="${esc(L('笔记', 'Note'))}"></textarea><div class="ffl-row">${btn(`esave:${x.id}`, L('存下', 'Save'), '', 'primary')}${btn('ecancel', L('取消', 'Cancel'))}</div></div></div>`
+    : `<div class="ffl-note" data-note="${esc(x.id)}">${shotPart(x)}<div class="ffl-note-body"><p>${one ? '' : `<small>${esc(where(x.ep))}</small>`}${timePart(x)}${textPart(x)}</p>${ib(`nmenu:${x.id}`, 'more', L('更多', 'More'))}</div></div>`)
+  const input = { k: 'input', cls: 'ffl-new', sig: `${id}:${L(1, 2)}`, html: `<div class="ffl-row"><span class="ffl-pick"></span><input class="ffl-in ffl-time" data-in="time" placeholder="00:00" aria-label="${esc(L('时间点，可以不填', 'Time, optional'))}"></div><textarea class="ffl-in" data-in="note" rows="3" placeholder="${esc(prompt)}" aria-label="${esc(L('笔记', 'Note'))}"></textarea><div class="ffl-row"><span class="ffl-sp"></span>${btn('addnote', L('记下', 'Add'), '', 'primary')}</div>`,
+    live(el) {
+      const d = drafts.get(id)
+      el.querySelector('[data-in=time]').value = d?.t || ''
+      el.querySelector('[data-in=note]').value = d?.x || ''
+      const picker = ctx.ui.mountControl(el.querySelector('.ffl-pick'), {
+        type: 'select', value: String(ep), label: L('第几集', 'Episode'), options: opts,
+        onChange: (v) => { drafts.set(id, { ...drafts.get(id), ep: Number(v), manualEp: true }); publish() },
+      })
+      pickers.set(el, { picker, ep, max })
+      return () => picker.dispose()
+    },
+    sync(el) {
+      const old = pickers.get(el)
+      if (old.ep === ep && old.max === max) return
+      old.picker.update({ value: String(ep), options: opts })
+      old.ep = ep; old.max = max
+    },
+  }
+  const rows = ls.map((x) => ({ k: `note:${x.id}`, cls: 'ffl-nl', html: row(x), live(el) {
+    if (editing && editing.id === x.id) {
+      el.querySelector('[data-in=etime]').value = editing.t
+      el.querySelector('[data-in=etext]').value = editing.x
+    }
+  } }))
+  if (!rows.length) rows.push({ k: 'empty', html: `<p class="ffl-mut">${esc(one ? L('这一集还没有笔记。', 'No notes for this episode yet.') : L('还没有笔记。', 'No notes yet.'))}</p>` })
+  return [head, ...blockedPart(), ...rows, input]
+}
+function noteInput(root, field) {
+  const id = noteTarget(), kind = field.dataset.in
+  if (kind === 'etime' || kind === 'etext') {
+    edits.set(id, { ...edits.get(id), [kind === 'etime' ? 't' : 'x']: field.value })
+    return
+  }
+  if (kind !== 'note' && kind !== 'time') return
+  const time = root.querySelector('[data-in=time]'), x = root.querySelector('[data-in=note]').value
+  const old = drafts.get(id), d = { ep: core.progress(core.recOf(state.doc, id)), ...old, x, t: time.value }
+  if (kind === 'time') d.manualTime = !!d.t
+  if (kind === 'note' && x && !old?.x) {
+    const now = emit('player', { show: id }).now?.()
+    if (idOf(now?.episode) && Number.isFinite(now.seconds) && now.seconds >= 0) {
+      if (!d.manualTime) d.t = time.value = core.clockAt(now.seconds)
+      if (!d.manualEp) d.ep = now.episode
+    }
+  }
+  if (!x && !d.manualTime) { time.value = ''; drafts.delete(id) }
+  else drafts.set(id, d)
+  if (d.ep !== old?.ep || !x) publish()
 }
 const badTime = () => toast(L('时间写成 13:25 或 1:02:03。', 'Write the time as 13:25 or 1:02:03.'), { level: 'warning', key: 'error' })
 async function addNote(root) {
-  const id = state.id, time = root.querySelector('[data-in=time]'), text = root.querySelector('[data-in=note]'), x = text.value.trim(), t = core.clock(time.value)
+  const id = noteTarget(), time = root.querySelector('[data-in=time]'), text = root.querySelector('[data-in=note]'), x = text.value.trim(), t = core.clock(time.value)
   if (!x) return text.focus()
   if (t === null) return badTime()
-  const rec = core.recOf(state.doc, id), show = showOf(id), ep = state.noteEp ?? core.progress(rec), sent = text.value
+  const rec = core.recOf(state.doc, id), show = showOf(id), sent = drafts.get(id), ep = sent?.ep ?? core.progress(rec)
   const note = { id: crypto.randomUUID(), show: id, ep, t, x, at: Date.now() }
   // 没加进列表的番也能记；顺手加成「在看」，免得笔记没有番可挂
   const r = await edit((doc) => core.addNote(note)(core.recOf(doc, id) ? doc : core.setStatus(show, 'doing', Date.now())(doc)))
   if (!r?.after) return // 没存上：字留在框里
-  drafts.delete(id)
-  if (text.value === sent) { text.value = ''; time.value = '' }
+  if (drafts.get(id) === sent) {
+    drafts.delete(id)
+    if (id === noteTarget() && root.isConnected) { root.querySelector('[data-in=note]').value = ''; root.querySelector('[data-in=time]').value = '' }
+    publish()
+  }
 }
 async function noteAct(raw, el, root) {
   const [k, x] = raw.split(':')
   if (k === 'addnote') return addNote(root)
-  if (k === 'tonote') return toVault(state.id)
-  if (k === 'ecancel') return set({ editing: null })
+  if (k === 'tonote') return toVault(noteTarget())
+  if (k === 'zoom') {
+    const img = el.querySelector('img')
+    return ctx.ui.openDialog({ title: img.alt, width: 'md', mount(box) {
+      const large = img.cloneNode(); large.loading = 'eager'
+      large.style.cssText = 'display:block;width:100%;max-height:70vh;object-fit:contain'
+      box.appendChild(large)
+    } })
+  }
+  const id = noteTarget(), startEdit = () => {
+    const n = core.notesOf(state.doc, id).find((n) => n.id === x)
+    if (!n) return
+    edits.set(id, { id: x, t: n.t || '', x: n.x }); publish()
+    queueMicrotask(() => root.querySelector('[data-in=etext]')?.focus())
+  }
+  if (k === 'nedit') return startEdit()
+  if (k === 'ntime') {
+    const note = core.notesOf(state.doc, id).find((n) => n.id === x), seconds = note?.t?.split(':').reduce((n, v) => n * 60 + Number(v), 0)
+    const player = emit('player', { show: id })
+    if (note && Number.isFinite(seconds) && canJump(player, note)) player.seek(note.ep, seconds)
+    return
+  }
+  if (k === 'ecancel') { edits.delete(id); return publish() }
   if (k === 'reload') return load()
   if (k === 'esave') {
     const box = el.closest('[data-note]'), text = box.querySelector('[data-in=etext]').value.trim(), t = core.clock(box.querySelector('[data-in=etime]').value)
     if (t === null) return badTime()
-    if (text && await edit(core.editNote(x, { t, x: text }))) set({ editing: null })
+    const old = state.doc?.notes.find((n) => core.isObj(n) && n.id === x)
+    if (!text && !old?.p) return box.querySelector('[data-in=etext]').focus()
+    const sent = edits.get(id)
+    if (await edit(core.editNote(x, { t, x: text })) && edits.get(id) === sent) { edits.delete(id); publish() }
     return
   }
   if (k === 'nmenu') ctx.ui.contextMenu({ anchor: el, align: 'end' }, [
-    { label: L('编辑', 'Edit'), icon: 'edit', run: () => set({ editing: x }) },
+    { label: L('编辑', 'Edit'), icon: 'edit', run: startEdit },
     { label: L('删除', 'Delete'), icon: 'trash', danger: true, async run() {
       const r = await edit(core.dropNote(x)), old = r?.before?.notes.find((n) => core.isObj(n) && n.id === x)
       if (r?.after && old) toast(L('删掉了一条笔记', 'Note deleted'), { key: 'note', undo: true, action: { label: L('撤销', 'Undo'), run: () => edit(core.addNote(old)) } })
     } },
   ])
 }
-/** 整理成智库里的一篇笔记。已经有同名的绝不覆盖，问过才另起名字。 */
 const openNote = (path) => (ctx.app.openNote ? ctx.app.openNote(path) : ctx.app.openFile(path))
+const encodeDest = (path) => path.replace(/[ %#|()<>]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
 async function toVault(id) {
-  const root = ctx.app.vaultRoot?.()
-  if (!root || !ctx.app.workFolder) return toast(L('先打开一个智库，笔记要存在里面。', 'Open a vault first. The note is saved there.'), { level: 'warning' })
-  const base = core.fileName(titleOf(id)), folder = ctx.app.workFolder()
-  const body = core.noteBody(core.notesOf(state.doc, id), infoOf(id), { zh: L(true, false), ep: (n) => L(`第 ${n} 集`, `Episode ${n}`), whole: L('整部番', 'Whole show') })
-  const pathOf = (n) => `${folder}/${base}${n > 1 ? ` ${n}` : ''}.md`
-  const exists = async (path) => (ctx.app.stat ? !!(await ctx.app.stat(path)) : (await ctx.app.readFile(path)) !== null)
-  /** true = 写好了，false = 已经有这个文件 */
-  const create = async (path) => {
-    if (ctx.app.vaultRoot() !== root) throw new Error('vault changed')
-    if (await exists(path)) return false
-    if (ctx.app.writeFileScoped && (ctx.app.vaultKind ?? 'local') === 'local') return (await ctx.app.writeFileScoped(path, body, root, { create: true })) !== false
-    await ctx.app.writeFile(path, body); return true
+  const app = ctx.app, root = app.vaultRoot?.()
+  if (!root || !app.workFolder) return toast(L('先打开一个智库，笔记要存在里面。', 'Open a vault first. The note is saved there.'), { level: 'warning' })
+  const folder = app.workFolder(), base = core.fileName(titleOf(id)), info = infoOf(id), notes = core.notesOf(state.doc, id)
+  const pictures = notes.filter((x) => x.p), images = new Map(), dirs = new Set()
+  const canWrite = app.writeBytes && app.vaultKind !== 'online' && !root.startsWith('cloud://')
+  const checkRoot = () => { if (app.vaultRoot() !== root) throw core.fail('vault-changed') }
+  const exists = async (path) => {
+    const found = app.stat ? !!(await app.stat(path)) : (await app.readFile(path)) !== null
+    checkRoot()
+    return found
   }
-  const free = async () => { for (let n = 2; n < 1000; n++) if (await create(pathOf(n))) return pathOf(n); throw new Error('no free name') }
-  const failed = () => toast(L('笔记没有写成，智库里没有多出文件。', "The note couldn't be written. No file was added."), { level: 'error' })
-  try {
-    if (await create(pathOf(1))) return openNote(pathOf(1))
-  } catch { return failed() }
-  ctx.ui.openDialog({
-    title: L(`已经有一篇《${base}》了`, `"${base}" already exists`), body: L('不会覆盖它，里面可能有你后来写的字。可以另存一篇新的。', "It won't be overwritten, since you may have written in it. You can save a new one instead."),
-    actions: [{ label: L('取消', 'Cancel') }, { label: L('打开原来那篇', 'Open existing'), run: () => openNote(pathOf(1)) }, { label: L('另存一篇', 'Save a new one'), primary: true, async run() { try { openNote(await free()) } catch { failed() } } }],
-  })
+  const warn = (text) => {
+    try { toast(text, { level: 'warning', key: 'vault' }) } catch { /* 提示不影响创建结果 */ }
+  }
+  const location = () => dirs.size ? L(` 请到智库 ${root} 的 ${[...dirs].join('、')} 查看已写出的截图。`, ` Check ${[...dirs].join(', ')} in vault ${root} for saved screenshots.`) : ''
+  const open = async (path) => {
+    try { checkRoot(); await openNote(path) } catch { warn(L(`请在智库 ${root} 中打开 ${path}。`, `Open ${path} in vault ${root}.`)) }
+  }
+  async function create(path, body) {
+    if (!app.writeFileScoped && await exists(path)) return false
+    checkRoot()
+    try {
+      if (app.writeFileScoped) return await app.writeFileScoped(path, body, root, { create: true })
+      await app.writeFile(path, body)
+      return true
+    } catch { return null }
+  }
+  async function writeImages(name) {
+    if (!images.size) return ''
+    const label = `${name} ${L('截图', 'images')}`
+    let dir = label, i = 1
+    while (await exists(`${folder}/${dir}`)) dir = `${label} ${++i}`
+    for (const [id, bytes] of images) {
+      const path = `${folder}/${dir}/${id}.jpg`
+      if (await exists(path)) throw core.fail('image-exists')
+      // writeBytes 不能绑定智库根或独占新建。核对到宿主实际写入之间仍可能换库或出现同名文件。
+      dirs.add(`${folder}/${dir}`)
+      checkRoot()
+      if (app.commitBytes) {
+        const result = await app.commitBytes(path, bytes, { expected: null, root })
+        if (!result.ok) throw core.fail('image-write')
+      } else await app.writeBytes(path, bytes)
+      checkRoot()
+    }
+    return dir
+  }
+  async function save(start) {
+    checkRoot()
+    if (start === 1 && canWrite) {
+      for (const x of pictures) {
+        if (!validShot(x)) continue
+        try {
+          const bytes = await store.readBytes(shotPath(x.id))
+          if (bytes?.byteLength) images.set(x.id, bytes)
+        } catch { /* 缺图时仍保留这条笔记的文字和时间 */ }
+      }
+      checkRoot()
+    }
+    for (let i = start; ; i++) {
+      const name = i === 1 ? base : `${base} ${i}`, path = `${folder}/${name}.md`
+      if (await exists(path)) {
+        if (i !== 1) continue
+        ctx.ui.openDialog({
+          title: L(`已经有一篇《${base}》了`, `"${base}" already exists`),
+          body: L('原来的笔记会保留。', 'Your existing note will stay unchanged.'),
+          actions: [{ label: L('取消', 'Cancel') }, { label: L('打开原来那篇', 'Open existing'), run: () => open(path) },
+            { label: L('另存一篇', 'Save a new one'), run: () => run(2) }],
+        })
+        return
+      }
+      const dir = await writeImages(name)
+      const body = core.noteBody(notes, info, { zh: L(true, false), ep: (n) => L(`第 ${n} 集`, `Episode ${n}`), whole: L('整部番', 'Whole show') },
+        (x) => images.has(x.id) && encodeDest(`${dir}/${x.id}.jpg`))
+      const created = await create(path, body)
+      if (created === false) {
+        checkRoot()
+        if (await exists(path)) continue
+        throw core.fail('create-failed')
+      }
+      if (created !== true) return { unknown: path }
+      if (dir) dirs.delete(`${folder}/${dir}`)
+      return { path }
+    }
+  }
+  async function run(start) {
+    let result
+    try {
+      result = await navigator.locks.request(`${APP.id}:export`, () => save(start))
+    } catch (e) {
+      const why = e.code === 'vault-changed' ? L('智库已切换。', 'The vault changed. ') : ''
+      return warn(why + L('笔记没有写成。', 'The note could not be written.') + location())
+    }
+    if (!result) return
+    if (result.unknown) return warn(L(`无法确认是否写成，请检查智库 ${root} 中的 ${result.unknown}。`, `Could not confirm the save. Check ${result.unknown} in vault ${root}.`) + location())
+    await open(result.path)
+    const missing = pictures.length - images.size
+    if (!canWrite && pictures.length) warn(L('笔记写好了，这个智库不支持放入截图，只写了文字。', 'Only text was saved. This vault does not support screenshots.'))
+    else if (missing) warn(L(`笔记写好了，但少了 ${missing} 张截图。`, `Note saved, but ${missing === 1 ? '1 screenshot was' : `${missing} screenshots were`} missing.`) + location())
+    else if (dirs.size) warn(L('笔记写好了。', 'Note saved.') + location())
+  }
+  return run(1)
 }
 
 // ── 从 Bangumi 导入 ────────────────────────────────────────────────────────
@@ -964,9 +1195,9 @@ const CSS_TEXT = `
 .ffl-ck{position:relative;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--text-faint);flex:none}.ffl-ck::before{content:"";position:absolute;inset:-9px}.ffl-ck:hover{background:var(--overlay-light)}.ffl-ck:disabled{opacity:.35;cursor:default}
 .ffl-seen .ffl-ck{background:var(--overlay-medium);box-shadow:none;color:var(--text-muted)}.ffl-seen>span,.ffl-seen>b,.ffl-fut>span,.ffl-fut>b{color:var(--text-muted);font-weight:400}
 .ffl-syn{line-height:var(--reading-line-height, 1.75);max-width:640px;white-space:pre-line;overflow-wrap:anywhere}
-.ffl-notes{padding:12px 14px;display:flex;flex-direction:column;gap:12px}.ffl-nh{display:grid;gap:8px;justify-items:start}.ffl-nh .ffl-sh{width:100%;margin-bottom:0}.ffl-nl{flex:1;display:flex;flex-direction:column;gap:14px}
-.ffl-note{display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap}.ffl-note>p{flex:1;min-width:0;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}.ffl-note small{margin-right:8px;white-space:nowrap}.ffl-note .ffl-tc{color:var(--accent-ink);font-variant-numeric:tabular-nums}
-.ffl-new{position:sticky;bottom:0;display:grid;gap:8px;padding-top:8px;background:var(--bg)}
+.ffl-notes{padding:12px 14px;display:flex;flex-direction:column;gap:12px}.ffl-nh{display:grid;gap:8px;justify-items:start}.ffl-nh .ffl-sh{width:100%;margin-bottom:0}.ffl-nl{scroll-margin-bottom:180px}.ffl-edit{flex-direction:column}
+.ffl-note{display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap}.ffl-note-body{display:flex;align-items:flex-start;gap:6px;width:100%}.ffl-note-body>p{flex:1;min-width:0;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}.ffl-note small{margin-right:8px;white-space:nowrap}.ffl-note-time,.ffl-note-placeholder{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-align:left}.ffl-note .ffl-tc,.ffl-note .ffl-note-time{margin-right:8px;color:var(--accent-ink);font-variant-numeric:tabular-nums}.ffl-note .ffl-note-time{color:var(--signal)}.ffl-note .ffl-note-placeholder{color:var(--text-muted)}.ffl-note-time:hover,.ffl-note-placeholder:hover{text-decoration:underline}.ffl-shot{width:100%;border:0;padding:0;cursor:zoom-in;overflow:hidden;border-radius:var(--radius-sm);background:var(--overlay-light)}.ffl-shot img{display:block;width:100%;height:auto}.ffl-shot-missing{width:100%;padding:22px 10px;border-radius:var(--radius-sm);background:var(--overlay-light);color:var(--text-muted);text-align:center;font-size:var(--ui-font-meta)}
+.ffl-new{margin-top:auto;position:sticky;bottom:0;display:grid;gap:8px;padding-top:8px;background:var(--bg)}
 .ffl-in{width:100%;min-width:0;border:0;border-radius:var(--radius-sm);background:var(--overlay-light);color:var(--text);font:inherit;padding:7px 10px;resize:vertical}.ffl-in:focus{outline:var(--focus-ring) solid var(--accent-ink)}.ffl-time{width:84px;font-variant-numeric:tabular-nums}
 .ffl-dlg{display:grid;gap:8px;padding:2px 0}.ffl-dlg p{margin:0;min-height:1.5em}.ffl-dlg .ffl-in::placeholder{color:var(--text-faint)}.ffl-dlg .ffl-mut{font-size:var(--ui-font-meta);color:var(--text-muted)}.ffl-dlg .ffl-bad{color:var(--danger)}
 @container ffl (max-width:640px){
@@ -980,10 +1211,27 @@ const CSS_TEXT = `
 // ── 装上 ───────────────────────────────────────────────────────────────────
 function mountPage(kind, el, draw, onAct) {
   const root = document.createElement('div'); root.className = `ffl ffl-${kind}`; el.appendChild(root)
-  const p = pane(root), paint = () => { try { p.draw(...draw()) } catch (e) { console.error(`[${APP.id}]`, e) } }
+  const p = pane(root), paint = () => {
+    try {
+      p.draw(...draw())
+      if (kind === 'notes' && state.noteJust) {
+        const row = root.querySelector(`[data-note="${state.noteJust}"]`)?.parentElement
+        if (row) {
+          state.noteJust = null
+          row.dataset.motion = 'enter'
+          row.scrollIntoView({ block: 'nearest' })
+          setTimeout(() => { delete row.dataset.motion }, 300)
+        }
+      }
+    } catch (e) { console.error(`[${APP.id}]`, e) }
+  }
   root.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && root.contains(b) && !b.disabled) onAct(b.dataset.act, b, root) })
   // 封面打不开就退回占位图
-  root.addEventListener('error', (e) => { if (e.target.tagName === 'IMG' && e.target.closest('.ffl-cv')) { const svg = ctx.ui?.icon?.('video', { size: 22 }); svg ? e.target.replaceWith(svg) : e.target.remove() } }, true)
+  root.addEventListener('error', (e) => {
+    if (e.target.tagName !== 'IMG') return
+    if (e.target.closest('.ffl-cv')) { const svg = ctx.ui?.icon?.('video', { size: 22 }); svg ? e.target.replaceWith(svg) : e.target.remove() }
+    else if (e.target.closest('.ffl-shot')) e.target.closest('.ffl-shot').outerHTML = `<div class="ffl-shot-missing">${esc(L('截图不在这台电脑上', 'This screenshot is not on this computer'))}</div>`
+  }, true)
   subs.add(paint); paint()
   return { root, off: () => { subs.delete(paint); p.dispose(); root.remove() } }
 }
@@ -1001,8 +1249,8 @@ ctx.registerView({
 ctx.registerView({
   id: 'notes', title: { zh: '观看笔记', en: 'Watch notes' }, icon: 'notebook-pen', singleton: true,
   mount(el) {
-    const v = mountPage('notes', el, () => [`notes:${state.id}`, notesPage()], noteAct)
-    v.root.addEventListener('input', (e) => { if (['note', 'time'].includes(e.target.dataset.in)) drafts.set(state.id, { t: v.root.querySelector('[data-in=time]').value, x: v.root.querySelector('[data-in=note]').value }) })
+    const v = mountPage('notes', el, () => [`notes:${noteTarget()}`, notesPage()], noteAct)
+    v.root.addEventListener('input', (e) => noteInput(v.root, e.target))
     v.root.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && ['note', 'time'].includes(e.target.dataset.in)) { e.preventDefault(); addNote(v.root) } })
     return v.off
   },
@@ -1065,10 +1313,49 @@ const hear = (name, fn) => window.addEventListener(`${APP.id}:${name}`, (e) => {
 const idOf = (v) => (Number.isInteger(v) && v > 0 ? v : null)
 hear('ask', (d) => { const id = d.show === null ? (state.page === 'detail' ? state.id : null) : idOf(d.show); d.answer = id && describe(id) })
 hear('watched', (d) => { const id = idOf(d.show), n = idOf(d.episode); if (id && n && hasEpisode(id, n)) { d.heard = true; finishEpisode(id, n) } })
+async function saveShot(d) {
+  const id = idOf(d.show), ep = idOf(d.episode), seconds = d.seconds, image = d.image
+  const raw = image?.bytes, when = navigation
+  let bytes
+  try {
+    if (raw instanceof ArrayBuffer) bytes = new Uint8Array(raw)
+    else if (ArrayBuffer.isView(raw)) bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
+  } catch { /* 已分离的缓冲区没有可读的图像 */ }
+  const valid = id && ep && hasEpisode(id, ep) && Number.isFinite(seconds) && seconds >= 0 && image?.mime === 'image/jpeg'
+    && bytes && bytes.length <= 4 * 1024 * 1024 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff && goodSize(image.width) && goodSize(image.height)
+  if (!valid) { toast(L('截图数据不对，没有存下。', 'The screenshot data was invalid, so it was not saved.'), { level: 'warning', key: 'shot' }); return false }
+  if (!store) { toast(L('这个版本存不了截图。', 'This version cannot store screenshots.'), { level: 'warning', key: 'shot' }); return false }
+  const note = { id: crypto.randomUUID(), show: id, ep, t: core.clockAt(seconds), x: '', p: { w: image.width, h: image.height }, at: Date.now() }, path = shotPath(note.id)
+  try { await store.write(path, bytes) } catch { toast(L('截图没有存上，请再试一次。', 'Could not save the screenshot. Try again.'), { level: 'warning', key: 'shot' }); return false }
+  try {
+    const r = await change((doc) => core.addNote(note)(core.recOf(doc, id) ? doc : core.setStatus(showOf(id), 'doing', Date.now())(doc)))
+    if (!r?.after) return false
+  } catch (e) {
+    // 保存报错时宿主可能已经写入，只有确认没写记录才移除新图。
+    if (['read-failed', 'unreadable', 'restart', 'damaged', 'newer', 'too-big', 'no-storage'].includes(e?.code)) {
+      try { await store.remove(path) } catch { /* 留给孤图清理 */ }
+    }
+    const reason = e.code === 'save-failed' ? L('没能确认截图是否存好，请先检查观看笔记。', 'Could not confirm the save. Check your watch notes first.') : errText(e)
+    toast(reason, { level: 'error', key: 'shot' })
+    return false
+  }
+  showShot(note, when).catch(() => {})
+  return true
+}
+async function showShot(note, when) {
+  if (when === navigation) {
+    set({ noteTarget: note.show, noteScope: 'show', noteJust: note.id })
+    const focus = document.activeElement
+    try { await openNotes() } catch { /* 独立窗口可能没有右栏 */ }
+    if (focus?.isConnected && document.activeElement !== focus) focus.focus({ preventScroll: true })
+  }
+  toast(L(`截下了 ${note.t} 的画面`, `Captured the frame at ${note.t}`), { key: 'shot' })
+}
+hear('shot', (d) => { d.done = saveShot(d).catch(() => false) })
 hear('refresh', () => publish())
 hear('open', (d) => { const id = idOf(d.show); if (id) { openShow(id); ctx.openView('main') } })
 
-const boot = Promise.all([loadCache(), load()]).then(publish)
+const boot = Promise.all([loadCache(), load()]).then(([, doc]) => { publish(); if (doc) cleanShots() })
 const offLocale = ctx.subscribeLocale?.(() => publish())
 // 别的窗口、别的设备改过：窗口之间靠 storage 事件，回到前台时再读一次。读到什么就画什么，不写。
 const back = () => { if (document.visibilityState !== 'hidden' && Date.now() - loadedAt > 1500) load().then(tick) }
