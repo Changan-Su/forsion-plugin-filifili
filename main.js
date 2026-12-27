@@ -344,7 +344,11 @@ function publish() { if (queued) return; queued = true; queueMicrotask(() => { q
 /** 和拓展说话：同一个窗口里的事件，名字和 detail 是约定，见 README「给拓展的约定」。 */
 const emit = (name, detail) => { const d = { ...detail }; window.dispatchEvent(new CustomEvent(`${APP.id}:${name}`, { detail: d })); return d }
 /** 时间表看哪一份：用户自己选过就按他的；没选过时，一部都没加就看全部，加了就看我追的。读不出记录时不当成没加。 */
-const scope = () => state.scope ?? (state.doc && !core.listed(state.doc).length ? 'all' : 'mine')
+const scope = () => state.returnScope ?? state.scope ?? (state.doc && !core.listed(state.doc).length ? 'all' : 'mine')
+function pickScope(value) {
+  writeLs('scope', value)
+  set({ scope: value, returnScope: null })
+}
 const set = (patch) => { Object.assign(state, patch); publish() }
 
 // ── 用户的那一份 ───────────────────────────────────────────────────────────
@@ -587,7 +591,7 @@ async function remind() {
     const more = due.length - items.length
     toast(L(`${items.join('、')}${more ? `，还有 ${more} 部` : ''}，今天播出。`, `${items.join(', ')}${more ? ` and ${more} more` : ''} air today.`), {
       title: L(`今天有 ${due.length} 部更新`, `${due.length} ${due.length === 1 ? 'show has' : 'shows have'} new episodes today`), sticky: true, key: 'today',
-      action: { label: L('看看', 'View'), run() { set({ page: 'week', scope: 'mine' }); ctx.openView('main') } },
+      action: { label: L('看看', 'View'), run() { visit('week'); set({ returnScope: 'mine' }); ctx.openView('main') } },
     })
   }
   if (navigator.locks?.request) await navigator.locks.request(`${APP.id}:remind`, { ifAvailable: true }, say)
@@ -603,8 +607,8 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const dateText = (day, full) => { const [y, m, d] = day.split('-').map(Number), yr = full || y !== Number(state.day.slice(0, 4)); return L(`${yr ? `${y} 年 ` : ''}${m} 月 ${d} 日`, `${MON[m - 1]} ${d}${yr ? `, ${y}` : ''}`) }
 const seasonText = (s) => { const [y, q] = s.split('-').map(Number); return L(`${y} ${'冬春夏秋'[q - 1]}季`, `${['Winter', 'Spring', 'Summer', 'Fall'][q - 1]} ${y}`) }
 /** 番名：用户没选过时，中文界面用译名，英文界面用原名（Bangumi 没有英文名）。 */
-function titleOf(id) {
-  const x = infoOf(id) || (state.doc && core.recOf(state.doc, id)) || {}
+function titleOf(id, fallback) {
+  const x = infoOf(id) || (state.doc && core.recOf(state.doc, id)) || fallback || {}
   return (pref('title', L('zh', 'orig')) === 'orig' ? x.o || x.n : x.n || x.o) || `#${id}`
 }
 /** 写进记录时用的名字：有资料用资料，没有就用记录里原来的。 */
@@ -627,6 +631,7 @@ function pane(root) {
   const clear = () => { for (const p of parts.values()) p.off?.(); parts = new Map(); root.replaceChildren() }
   return {
     draw(key, list) {
+      const moved = page !== null && key !== page
       if (key !== page) { clear(); page = key; root.scrollTop = 0 }
       const keep = new Set(list.map((s) => s.k))
       for (const [k, p] of parts) if (!keep.has(k)) { p.off?.(); p.el.remove(); parts.delete(k) }
@@ -642,6 +647,7 @@ function pane(root) {
         const active = p.el.contains(document.activeElement) && document.activeElement
         const had = active && active.dataset.act, input = active && active.dataset.in
         p.off?.(); p.off = null; p.sig = sig; p.el.innerHTML = s.html
+        if (moved && (s.k === 'head' || s.k === 'grid')) p.el.dataset.motion = 'enter'
         for (const i of p.el.querySelectorAll('[data-ic]')) { const svg = ctx.ui?.icon?.(i.dataset.ic, { size: Number(i.dataset.size) }); if (svg) i.replaceChildren(svg) }
         const offs = [...p.el.querySelectorAll('[data-tip]')].map((e) => ctx.ui?.attachTooltip?.(e, e.dataset.tip)).filter(Boolean).map((h) => () => h.dispose())
         const live = s.live?.(p.el); if (live) offs.push(live)
@@ -668,7 +674,7 @@ function weekPage() {
   const head = {
     k: 'head', cls: 'ffl-head', sig: `${scope()}${L(1, 2)}${state.nonce}`,
     html: `<div class="ffl-seg"></div><b>${esc(L(`${seasonText(core.seasonOf(state.day)).replace(' ', ' 年')}番`, seasonText(core.seasonOf(state.day))))}</b><span class="ffl-sp"></span>${ib('remind', 'bell', L('更新提醒', 'Reminders'))}${ib('refresh', 'refresh', L('刷新', 'Refresh'))}`,
-    live: (el) => control(el.firstChild, { type: 'segmented', value: scope(), label: L('范围', 'Range'), options: [{ value: 'mine', label: L('我追的', 'Mine') }, { value: 'all', label: L('全部', 'All') }], onChange: (v) => { writeLs('scope', v); set({ scope: v }) } }),
+    live: (el) => control(el.firstChild, { type: 'segmented', value: scope(), label: L('范围', 'Range'), options: [{ value: 'mine', label: L('我追的', 'Mine') }, { value: 'all', label: L('全部', 'All') }], onChange: pickScope }),
   }
   const warn = state.calErr && state.cal ? [{ k: 'warn', html: bar(`${errText(state.calErr)}${L(`下面是${savedAt()}存下的时间表。`, ` Showing the schedule saved ${savedAt()}.`)}`, btn('refresh', L('重试', 'Retry'))) }] : []
   // 一部都没加时直接给全部，顶上说清楚怎么开始
@@ -678,13 +684,13 @@ function weekPage() {
   if (mine && !doc) return top
   if (mine && !core.listed(doc).length) return [...top, emptyPart('empty', {
     icon: 'video', title: L('还没有在追的番', 'Nothing on your list yet'), line: L('从目录里挑一部，这里会按星期排好它的更新。', 'Pick a show from the catalog and its new episodes line up here by weekday.'),
-    action: { label: L('去目录', 'Open catalog'), run: () => set({ page: 'catalog' }) }, secondary: { label: L('从 Bangumi 导入', 'Import from Bangumi'), run: () => importDialog() },
+    action: { label: L('去目录', 'Open catalog'), run: () => visit('catalog') }, secondary: { label: L('从 Bangumi 导入', 'Import from Bangumi'), run: () => importDialog() },
   })]
   if (!state.cal && !mine) return [...top, state.calErr ? emptyPart('empty', { icon: 'cloud', title: errText(state.calErr), line: L('时间表要联网才能取。你追的番和进度都在本机，不受影响。', 'The schedule needs a connection. Your list and progress are on this device and still work.'), action: { label: L('重试', 'Retry'), run: () => act('refresh') } }) : { k: 'grid', html: skeleton(14, 'ffl-week') }]
   const cols = core.myWeek(doc || core.blank(), infoOf, state.cal, state.day)
   if (mine && !cols.some((c) => c.items.length)) {
     if (state.busy.size || state.calBusy || mineRun) return [...top, { k: 'grid', html: skeleton(7, 'ffl-week') }]
-    return [...top, emptyPart('empty', { icon: 'calendar-days', title: L('这一周没有你追的番更新', 'None of your shows air this week'), line: L('左边是你的全部番剧。', 'Your whole list is on the left.'), action: { label: L('看全部时间表', 'See the full schedule'), run: () => { writeLs('scope', 'all'); set({ scope: 'all' }) } } })]
+    return [...top, emptyPart('empty', { icon: 'calendar-days', title: L('这一周没有你追的番更新', 'None of your shows air this week'), line: L('左边是你的全部番剧。', 'Your whole list is on the left.'), action: { label: L('看全部时间表', 'See the full schedule'), run: () => pickScope('all') } })]
   }
   const card = ({ id, n }, day) => {
     const info = infoOf(id), rec = core.recOf(doc, id), seenIt = n && core.progress(rec) >= n, left = n ? n - core.progress(rec) : 0
@@ -707,24 +713,39 @@ function weekPage() {
 
 // 类型用 Bangumi 的公共标签，界面写双语，请求里用中文
 const TAGS = [['原创', 'Original'], ['漫画改', 'From manga'], ['小说改', 'From novels'], ['游戏改', 'From games'], ['日常', 'Slice of life'], ['校园', 'School'], ['恋爱', 'Romance'], ['喜剧', 'Comedy'], ['奇幻', 'Fantasy'], ['科幻', 'Sci-fi'], ['战斗', 'Action'], ['冒险', 'Adventure'], ['悬疑', 'Mystery'], ['运动', 'Sports'], ['音乐', 'Music'], ['治愈', 'Healing'], ['机战', 'Mecha']]
-let catStop = null
-async function findShows(more) {
+// 历史里的目录保留原来的结果。离开时还没取完的那一页，回来时也能接着看。
+const pendingCatalogs = new Set()
+function reviseCatalog(patch) {
   const c = state.cat
-  catStop?.abort(); const stop = (catStop = new AbortController())
+  if (!trail.some((entry) => entry.cat === c)) { clearTimeout(c.typing); c.stop?.abort() }
+  state.cat = { ...c, ...patch, typing: null, stop: null }
+  return state.cat
+}
+function showResults(c, r, fromSidebar = false) {
+  for (const s of r.shows) {
+    if (fromSidebar) fillSummary(s)
+    else remember({ ...s, date: s.date || infoOf(s.id)?.date || '' })
+  }
+  const items = [...new Set([...c.items, ...r.shows.map((s) => s.id)])]
+  Object.assign(c, { phase: 'ok', items, total: r.total, next: r.next, err: null })
+}
+async function findShows(more, c = reviseCatalog({})) {
+  if (off.signal.aborted) return
+  const stop = c.stop = new AbortController()
+  pendingCatalogs.add(stop)
   Object.assign(c, { phase: more ? 'more' : 'load', err: null, ...(more ? {} : { items: [], next: 0, total: 0 }) }); publish()
   try {
     const r = await api.search({ q: c.q.trim(), season: c.season, tag: c.tag, sort: c.sort, offset: more ? c.next : 0 }, stop.signal)
     if (stop.signal.aborted) return
-    for (const s of r.shows) remember({ ...s, date: s.date || infoOf(s.id)?.date || '' })
-    const have = new Set(c.items)
-    Object.assign(c, { phase: 'ok', items: [...c.items, ...r.shows.map((s) => s.id).filter((id) => !have.has(id))], total: r.total, next: r.next }); publish()
+    showResults(c, r); publish()
   } catch (e) { if (!stop.signal.aborted) { Object.assign(c, { phase: more ? 'ok' : 'err', err: e }); publish() } }
+  finally { pendingCatalogs.delete(stop) }
 }
 function catalogPage() {
   const c = state.cat, q = c.q.trim(), now = core.seasonOf(state.day)
-  if (c.phase === 'idle') { c.phase = 'load'; queueMicrotask(() => findShows()) }
+  if (c.phase === 'idle') { c.phase = 'load'; queueMicrotask(() => findShows(false, c)) }
   const seasons = Array.from({ length: 26 }, (_, i) => core.shiftSeason(now, 1 - i))
-  const pick = (k) => (v) => { state.cat[k] = v; findShows() }
+  const pick = (k) => (v) => findShows(false, reviseCatalog({ [k]: v }))
   const find = { k: 'find', cls: 'ffl-find', sig: L(1, 2), html: `<label class="ffl-search">${ic('search')}<input data-in="q" type="search" value="" placeholder="${esc(L('搜番名、原名', 'Search titles'))}" aria-label="${esc(L('搜番名、原名', 'Search titles'))}"></label>`, live: (el) => { el.querySelector('input').value = state.cat.q } }
   const tools = q ? { k: 'tools', cls: 'ffl-tools', html: `<small>${esc(c.phase === 'load' ? L('正在搜…', 'Searching…') : L(`全站找到 ${c.total} 部`, `${c.total} found`))}</small>` } : {
     k: 'tools', cls: 'ffl-tools', sig: [c.season, c.tag, c.sort, L(1, 2)].join(), html: '<span></span><span></span><span class="ffl-sp"></span><span></span>',
@@ -741,11 +762,13 @@ function catalogPage() {
   const more = c.next < c.total ? [{ k: 'more', cls: 'ffl-more', html: `${c.err ? `<small>${esc(errText(c.err))}</small>` : ''}${c.phase === 'more' ? `<small>${esc(L('正在取…', 'Loading…'))}</small>` : btn('more20', L('再看 20 部', 'Show 20 more'))}` }] : []
   return [...top, { k: 'grid', html: `<div class="ffl-grid">${grid}</div>` }, ...more]
 }
-let typing
-const clearSearch = () => { clearTimeout(typing); state.cat.q = ''; for (const i of document.querySelectorAll('.ffl [data-in="q"]')) i.value = ''; findShows() }
+const clearSearch = () => { for (const i of document.querySelectorAll('.ffl [data-in="q"]')) i.value = ''; findShows(false, reviseCatalog({ q: '' })) }
 
 const CHUNK = 100
 function detailPage() {
+  return [backPart(), ...showParts()]
+}
+function showParts() {
   const id = state.id, info = infoOf(id), rec = state.doc && core.recOf(state.doc, id), busy = state.busy.has(id), err = state.errs.get(id)
   const p = core.progress(rec), total = core.totalOf(info), aired = core.airedOf(info, state.day), left = core.leftOf(rec, info, state.day), next = core.nextOf(info, state.day), list = info?.list || []
   if (!info && !rec && !err) return [{ k: 'head', html: `<div class="ffl-dh"><span class="ffl-cv ffl-big ffl-sk"></span><div class="ffl-di"><i class="ffl-sk ffl-skt"></i><i class="ffl-sk ffl-skt"></i></div></div>` }]
@@ -783,11 +806,44 @@ function detailPage() {
     ...(info?.sum ? [{ k: 'about', html: `<div class="ffl-sh"><h3>${esc(L('简介', 'About'))}</h3></div><p class="ffl-syn">${esc(info.sum)}</p>` }] : [])]
 }
 
-let navigation = 0
-function openShow(id) {
-  navigation++
+const trail = []
+let navigation = 0, mainRoot = null, scrollToRestore = null, pageKey = 0
+function backPart() {
+  const prev = trail.at(-1)
+  const name = prev?.page === 'detail' ? titleOf(prev.id) : prev?.page === 'catalog'
+    ? (prev.cat.q.trim() ? L('搜索结果', 'Search results') : L('目录', 'Catalog')) : L('时间表', 'Schedule')
+  return { k: 'back', cls: 'ffl-back', html: `<button type="button" class="btn sm ghost" data-act="back" aria-label="${esc(L(`返回${name}`, `Back to ${name}`))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg><span>${esc(name)}</span></button>` }
+}
+function switchPage({ scroll = 0, ...route }) {
+  navigation++; pageKey++; scrollToRestore = scroll
+  set({ noteTarget: null, noteJust: null, returnScope: null, ...route })
+}
+function visit(page, { id, cat, returning } = {}) {
+  if (page === state.page && (page === 'detail' ? id === state.id : !cat || cat.q === state.cat.q)) return
+  if (!returning) {
+    const { page, id, chunk, openDays, cat } = state
+    trail.push({ page, scroll: mainRoot?.scrollTop ?? scrollToRestore ?? 0,
+      ...(page === 'catalog' ? { cat } : page === 'detail' ? { id, chunk } : { returnScope: scope(), openDays: new Set(openDays) }) })
+    if (trail.length > 30) trail.shift()
+  }
+  switchPage({ page, ...(id ? { id, chunk: null } : {}), ...(cat ? { cat } : {}) })
+}
+function goBack() {
+  // 返回只弹栈。即使从左栏再次打开同一个页面，也不会把刚离开的页面推回去。
+  if (trail.length) switchPage(trail.pop())
+  else if (state.page !== 'week') switchPage({ page: 'week' })
+}
+function openShow(id, returning = false) {
+  if (returning) {
+    const index = trail.findLastIndex((entry) => entry.page === 'detail' && entry.id === id)
+    if (index >= 0) return switchPage(trail.splice(index)[0])
+  }
+  if (state.page === 'detail' && id === state.id) {
+    if (!returning) { navigation++; set({ noteTarget: null, noteJust: null }) }
+    return
+  }
   opened.add(id); if (seen.has(id)) { cache[id] = seen.get(id); seen.delete(id) }
-  set({ page: 'detail', id, noteTarget: null, noteJust: null, chunk: null })
+  visit('detail', { id, returning })
   refreshShow(id).catch(() => {})
 }
 
@@ -850,7 +906,7 @@ function moreMenu(el, id) {
 function act(raw, el) {
   const [k, x] = raw.split(':'), id = state.id
   ;({
-    open: () => openShow(Number(x)), day: () => { state.openDays.add(Number(x)); publish() }, more20: () => findShows(true),
+    back: goBack, open: () => openShow(Number(x)), day: () => { state.openDays.add(Number(x)); publish() }, more20: () => { if (state.cat.phase === 'ok' && state.cat.next < state.cat.total) findShows(true) },
     refresh: () => { refreshCal(true); refreshMine(true) }, again: () => refreshShow(id, true).catch(() => {}), reload: () => load(),
     remind: () => ctx.app.openSettings?.(`fplugin:${APP.id}`), import: () => importDialog(),
     play: () => emit('player', { show: id }).play?.(Number(x)),
@@ -1166,6 +1222,7 @@ const CSS_TEXT = `
 .ffl-head{display:flex;align-items:center;gap:10px;min-height:32px;margin-bottom:14px}.ffl-head>b{font-weight:600;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ffl-head>:not(b){flex-shrink:0}.ffl-head>.ffl-sp{flex-shrink:1}
 .ffl-bar{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 12px;min-height:40px;border-radius:var(--radius-md);background:var(--overlay-light);margin-bottom:12px;color:var(--text-muted)}.ffl-bar>span{flex:1}
 .ffl .btn{white-space:nowrap;flex:none}
+.ffl-back .btn{max-width:100%}.ffl-back span{overflow:hidden;text-overflow:ellipsis}.ffl-back svg{flex:none}
 .ffl-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 .ffl-col{padding:8px 7px 12px;border-radius:var(--radius-md);min-height:340px;min-width:0}.ffl-on{background:var(--overlay-light)}
 .ffl-day{display:flex;align-items:baseline;gap:6px;margin-bottom:8px;color:var(--text-muted);font-size:var(--ui-font-meta)}.ffl-day b{font-size:var(--ui-font-heading);color:var(--text);font-weight:600}
@@ -1211,9 +1268,32 @@ const CSS_TEXT = `
 // ── 装上 ───────────────────────────────────────────────────────────────────
 function mountPage(kind, el, draw, onAct) {
   const root = document.createElement('div'); root.className = `ffl ffl-${kind}`; el.appendChild(root)
+  // 封面、选集和拓展可能稍后才撑高页面。高度不足时不先滚到半路。
+  let retry, restoringPage, deadline
+  function abandon() {
+    clearTimeout(retry)
+    if (restoringPage === pageKey) scrollToRestore = null
+  }
+  function restore() {
+    clearTimeout(retry)
+    if (scrollToRestore === null) return
+    if (restoringPage !== pageKey) { restoringPage = pageKey; deadline = Date.now() + 3000 }
+    if (root.scrollTop || Date.now() >= deadline || off.signal.aborted) return abandon()
+    if (root.scrollHeight - root.clientHeight >= scrollToRestore) {
+      root.scrollTop = scrollToRestore
+      return abandon()
+    }
+    retry = setTimeout(() => { if (restoringPage === pageKey) restore() }, 60)
+  }
+  if (kind === 'main') {
+    root.addEventListener('scroll', () => { if (root.scrollTop) abandon() })
+    root.addEventListener('wheel', abandon, { passive: true })
+    root.addEventListener('touchmove', abandon, { passive: true })
+  }
   const p = pane(root), paint = () => {
     try {
       p.draw(...draw())
+      if (kind === 'main') restore()
       if (kind === 'notes' && state.noteJust) {
         const row = root.querySelector(`[data-note="${state.noteJust}"]`)?.parentElement
         if (row) {
@@ -1233,17 +1313,29 @@ function mountPage(kind, el, draw, onAct) {
     else if (e.target.closest('.ffl-shot')) e.target.closest('.ffl-shot').outerHTML = `<div class="ffl-shot-missing">${esc(L('截图不在这台电脑上', 'This screenshot is not on this computer'))}</div>`
   }, true)
   subs.add(paint); paint()
-  return { root, off: () => { subs.delete(paint); p.dispose(); root.remove() } }
+  return { root, off: () => { clearTimeout(retry); subs.delete(paint); p.dispose(); root.remove() } }
 }
 ctx.addStyle?.(CSS_TEXT)
 ctx.registerView({
   id: 'main', title: APP.name, icon: 'video', singleton: true, workspaceSource: 'list',
   mount(el) {
     wake()
-    const v = mountPage('main', el, () => (state.page === 'detail' ? [`detail:${state.id}`, detailPage()] : state.page === 'catalog' ? ['catalog', catalogPage()] : ['week', weekPage()]), act)
-    const typed = (e) => { if (e.target.dataset.in !== 'q' || e.isComposing) return; clearTimeout(typing); if (e.target.value === state.cat.q) return; state.cat.q = e.target.value; typing = setTimeout(() => findShows(), 450) }
+    const v = mountPage('main', el, () => [pageKey, state.page === 'detail' ? detailPage() :
+      [...(trail.length ? [backPart()] : []), ...(state.page === 'catalog' ? catalogPage() : weekPage())]], act)
+    mainRoot = v.root
+    const typed = (e) => {
+      if (e.target.dataset.in !== 'q' || e.isComposing || e.target.value === state.cat.q) return
+      const c = reviseCatalog({ q: e.target.value, items: [], next: 0, total: 0, phase: 'load', err: null })
+      publish()
+      c.typing = setTimeout(() => { c.typing = null; findShows(false, c) }, 450)
+    }
+    for (const type of ['mousedown', 'mouseup', 'auxclick']) v.root.addEventListener(type, (e) => {
+      if (e.button !== 3) return
+      e.preventDefault(); e.stopPropagation()
+      if (type === 'mousedown') goBack()
+    }, true)
     v.root.addEventListener('input', typed); v.root.addEventListener('compositionend', typed)
-    return v.off
+    return () => { if (mainRoot === v.root) mainRoot = null; v.off() }
   },
 })
 ctx.registerView({
@@ -1255,20 +1347,89 @@ ctx.registerView({
     return v.off
   },
 })
+// 宿主每次重画都同步取列表。只有换词或点重试才排一次请求。
+const sidebar = { q: '', cache: new Map(), error: null, timer: null, stop: null }
+function searchSidebar(q, retry = false) {
+  if (q === sidebar.q && !retry) return
+  clearTimeout(sidebar.timer); sidebar.stop?.abort()
+  sidebar.q = q; sidebar.error = null
+  if (!q || sidebar.cache.has(q) || off.signal.aborted) return
+  const stop = sidebar.stop = new AbortController()
+  sidebar.timer = setTimeout(async () => {
+    try {
+      const result = await api.search({ q }, stop.signal)
+      if (stop.signal.aborted) return
+      sidebar.cache.set(q, result)
+      if (sidebar.cache.size > 24) sidebar.cache.delete(sidebar.cache.keys().next().value)
+    } catch (e) {
+      if (stop.signal.aborted) return
+      sidebar.error = e
+    }
+    publish()
+  }, retry ? 0 : 400)
+}
+// 左栏缓存的搜索摘要可能早于详情页，只补空字段。
+function fillSummary(show) {
+  const old = infoOf(show.id)
+  if (!old) return remember(show)
+  const missing = Object.entries(show).filter(([k, v]) => !old[k] && v)
+  if (missing.length) remember({ id: show.id, ...Object.fromEntries(missing) })
+}
+function appendResults(rows, q) {
+  const group = L('全部番剧', 'All shows'), result = sidebar.cache.get(q)
+  const have = new Set(rows.map((r) => r.key)), before = rows.length
+  if (result) {
+    for (const s of result.shows) {
+      const key = String(s.id)
+      if (have.has(key)) continue
+      have.add(key)
+      rows.push({ key, title: titleOf(s.id, s), icon: 'video', group })
+      if (rows.length - before === 8) break
+    }
+    if (!rows.length) rows.push({ key: 'empty', group, icon: 'search', title: L('没有找到，换个译名或原名试试', 'No matches. Try another title or the original name.') })
+  } else if (sidebar.error) {
+    rows.push({ key: 'retry', group, icon: 'refresh', title: sidebar.error.code === 'limited' ? L('请求太多，稍后再搜', 'Too many requests. Try later.') : errText(sidebar.error), subtitle: L('点这里重试', 'Click to retry') })
+  } else rows.push({ key: 'loading', group, icon: 'search', title: L('正在搜…', 'Searching…') })
+  rows.push({ key: 'all', group, icon: 'layout-grid', title: L('在目录里看全部结果', 'See all results in the catalog') })
+}
 ctx.registerListSource?.({
   id: 'list', title: APP.name, search: true,
   subscribe(cb) { wake(); subs.add(cb); return () => subs.delete(cb) },
   activeKey: () => (state.page === 'detail' ? String(state.id) : state.page),
-  open(it) { if (it.key === 'week' || it.key === 'catalog') set({ page: it.key }); else openShow(Number(it.key)); ctx.openView('main') },
+  open({ key }) {
+    const { q, cache } = sidebar, result = cache.get(q)
+    if (key === 'retry' && sidebar.error) { searchSidebar(q, true); publish(); return }
+    if (key === 'week' || key === 'catalog') visit(key)
+    else if (key === 'all' && q) {
+      const same = state.page === 'catalog' && state.cat.q === q
+      if (!same || state.cat.err || !state.cat.items.length) {
+        const reset = { q, items: [], total: 0, next: 0, phase: 'idle', err: null, stop: null, typing: null }
+        const cat = same ? reviseCatalog(reset) : { ...state.cat, ...reset }
+        if (result) showResults(cat, result, true)
+        if (!same) visit('catalog', { cat })
+        else if (!result) findShows(false, cat)
+        else publish()
+      }
+    } else {
+      const id = Number(key)
+      if (!Number.isSafeInteger(id) || id <= 0) return
+      const show = result?.shows.find((s) => s.id === id)
+      if (show) fillSummary(show)
+      openShow(id)
+    }
+    ctx.openView('main')
+  },
   items(f) {
-    const q = (f?.query || '').trim().toLowerCase(), st = ST(), rows = q ? [] : [{ key: 'week', title: L('时间表', 'Schedule'), icon: 'calendar-days' }, { key: 'catalog', title: L('目录', 'Catalog'), icon: 'layout-grid' }]
-    if (!state.doc) return rows
-    const recs = core.listed(state.doc).map((r) => ({ ...r, left: core.leftOf(r, infoOf(r.id), state.day) || 0 })).filter((r) => !q || [r.n, r.o, infoOf(r.id)?.n].some((x) => String(x || '').toLowerCase().includes(q)))
+    const word = (f?.query || '').trim(), q = word.toLowerCase(), st = ST(), rows = q ? [] : [{ key: 'week', title: L('时间表', 'Schedule'), icon: 'calendar-days' }, { key: 'catalog', title: L('目录', 'Catalog'), icon: 'layout-grid' }]
+    if (f) searchSidebar(word) // 手机还会无参数取一次全表来判断布局
+    const matches = new Set(sidebar.cache.get(word)?.shows.map((s) => s.id))
+    const recs = (state.doc ? core.listed(state.doc) : []).map((r) => ({ ...r, left: core.leftOf(r, infoOf(r.id), state.day) || 0 })).filter((r) => !q || matches.has(r.id) || [r.n, r.o, infoOf(r.id)?.n].some((x) => String(x || '').toLowerCase().includes(q)))
     for (const s of core.STATUS) {
       const own = recs.filter((r) => r.s === s).sort((a, b) => (s === 'doing' ? b.left - a.left : 0) || (b.up || 0) - (a.up || 0))
       // 宿主会给每一行都取图，导入几百部时只给前 60 行封面
       own.forEach((r, i) => { const total = core.totalOf(infoOf(r.id)); rows.push({ key: String(r.id), title: titleOf(r.id), group: st[s], icon: 'video', ...(i < 60 && coverUrl(r.id, true) ? { iconUrl: coverUrl(r.id, true) } : {}), hint: s === 'doing' ? (total ? `${core.progress(r)} / ${total}` : String(core.progress(r))) : r.r ? String(r.r) : '', unread: s === 'doing' && r.left > 0 }) })
     }
+    if (word) appendResults(rows, word)
     return rows
   },
   itemMenu(it) {
@@ -1303,7 +1464,7 @@ ctx.registerSettingsPage?.({
     return () => subs.delete(draw)
   },
 })
-const go = (page) => { set({ page }); ctx.openView('main') }
+const go = (page) => { visit(page); ctx.openView('main') }
 ctx.registerCommand({ id: `${APP.id}.open`, title: () => L(`${APP.name}：时间表`, `${APP.name}: Schedule`), run: () => go('week') })
 ctx.registerCommand({ id: `${APP.id}.catalog`, title: () => L(`${APP.name}：目录`, `${APP.name}: Catalog`), run: () => go('catalog') })
 ctx.registerCommand({ id: `${APP.id}.import`, title: () => L(`${APP.name}：从 Bangumi 导入`, `${APP.name}: Import from Bangumi`), run: () => importDialog() })
@@ -1353,7 +1514,7 @@ async function showShot(note, when) {
 }
 hear('shot', (d) => { d.done = saveShot(d).catch(() => false) })
 hear('refresh', () => publish())
-hear('open', (d) => { const id = idOf(d.show); if (id) { openShow(id); ctx.openView('main') } })
+hear('open', (d) => { const id = idOf(d.show); if (id) openShow(id, d.returning === true); if (id || d.show === null) ctx.openView('main') })
 
 const boot = Promise.all([loadCache(), load()]).then(([, doc]) => { publish(); if (doc) cleanShots() })
 const offLocale = ctx.subscribeLocale?.(() => publish())
@@ -1374,4 +1535,9 @@ let lastMine = Date.now()
 const timer = setInterval(tick, 30e3)
 boot.then(tick)
 
-return () => { off.abort(); clearInterval(timer); clearTimeout(cacheTimer); clearTimeout(shareTimer); clearTimeout(typing); catStop?.abort(); offLocale?.(); subs.clear() }
+return () => {
+  off.abort(); clearInterval(timer); clearTimeout(cacheTimer); clearTimeout(shareTimer)
+  for (const { cat } of [...trail, state]) clearTimeout(cat?.typing)
+  for (const stop of pendingCatalogs) stop.abort()
+  sidebar.stop?.abort(); clearTimeout(sidebar.timer); offLocale?.(); subs.clear()
+}
