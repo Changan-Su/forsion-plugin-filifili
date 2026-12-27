@@ -13,6 +13,8 @@
 3. 点某一集前面的圈，表示看到了这一集，前面的都算看过。再点一次最后那个圈退回一集。点错了可以在提示里撤销。
 4. 「时间表」按星期排好这周的更新，「我追的」只看列表里的，「全部」看当季所有在播的。加了第一部番之后缺省看「我追的」；你自己切过以后就一直按你选的。
 5. 番的「更多」菜单里打开「观看笔记」，写在右栏。可以填第几集和时间，右上角的「整理成一篇笔记」会在智库里生成一篇。
+6. 播放拓展支持截图时，播放页下方会出现「截图记一笔」。点它把当前画面和时间放进观看笔记。点图放大，按 Esc 关闭。有可用片源时，点笔记里的时间，跳到对应集数和时间点。
+7. 播放时写笔记会记下开始打字那一刻的集数和时间。你选的集数、填的时间优先。
 
 **从 Bangumi 导入**：设置 → 插件设置 → Filifili，填用户名，点「读取」。只读公开的动画收藏，写入前先告诉你会加几部。不读短评和标签。
 
@@ -26,7 +28,8 @@
 - 导入只补列表里没有的番。已经在列表里的，状态、进度、评分都不动，并告诉你有几部。
 - 导入翻页中途失败，一部都不写，提示取到了哪里。
 - Bangumi 取不到、条目没了、集数变少，都不删你的记录。断网时照样能看列表、改进度。
-- 整理笔记时遇到同名文件先问你，可以另存一篇，不覆盖。非本机智库没有「文件不存在才创建」的接口，只能先查再写，中间别处恰好建了同名文件时挡不住。
+- 整理笔记时遇到同名文件，可以取消、打开原文或另存一篇。支持独占新建的宿主会避免覆盖同名笔记。旧版宿主只能先查再写，两步之间仍可能有别的窗口建好同名文件。
+- 本机智库里，截图放在笔记旁边的「笔记名 截图」文件夹。在线智库或不支持写图的版本只写文字。整理中断时，已经写出的图会留下，提示里会给出位置。
 - 每次改动都先重新读一遍存着的那份，再在上面改。几个窗口同时开着也按顺序写。
 
 运行中别的地方改了数据不会主动推过来。Forsion 的窗口之间会互相通知；其余情况在回到前台时重读一次。
@@ -36,6 +39,7 @@
 | 内容 | 位置 |
 |---|---|
 | 状态、进度、评分、笔记、设置 | 插件记录 `plugins-data/filifili.json`，上限 500 KB，超出时不保存并提示 |
+| 截图 | 本机插件数据文件夹的 `shots/<笔记 ID>.jpg`。从首次发现没有笔记引用起，超过七天仍无引用才会清理 |
 | 番剧资料、时间表、列表里的封面 | 插件数据文件夹的 `cache/`，删了会重新取 |
 | 给 Tangu 看的列表快照 | 插件数据文件夹的 `agent/list.json` |
 | 整理出来的笔记 | 智库的插件工作文件夹，缺省 `Plugins/filifili/` |
@@ -50,7 +54,7 @@
 
 ## 问 Tangu
 
-桌面端带一个只读工具 `filifili_list`，Tangu 可以查你在追的番、看到第几集、已播几集、评分和笔记。它改不了你的列表。记录读不到时它会报错，不会说成空的。
+桌面端带一个只读工具 `filifili_list`，Tangu 可以查你在追的番、看到第几集、已播几集、评分和笔记。它知道哪些笔记附了截图，看不到图里的内容，也改不了你的列表。记录读不到时它会报错，不会说成空的。
 
 ## 给拓展的约定
 
@@ -61,11 +65,14 @@
 | `filifili:changed` | Filifili | 画面或记录变了 |
 | `filifili:ask` | 拓展 | 发 `{ show }`，`null` 表示正开着的那部；回填 `answer`：番名、看到第几集、下一集、每集的集号、标题和播没播。`title` 是中文名，搜索用；`name` 是界面上显示的名字。没有就是 `null` |
 | `filifili:watched` | 拓展 | `{ show, episode }`，这一集看完了。只往前记，记过的和标成「看过」的不动，能撤销。超出这部番总集数的不记。记下就回填 `heard: true` |
-| `filifili:player` | Filifili | `{ show }`；能播放这部番的拓展填 `play(n)`，还可以填 `has(n)`。填了，每一集后面会多一个播放键 |
+| `filifili:player` | Filifili | `{ show }`。能播放这部番的拓展填 `play(n)`，还可填 `has(n)` 判断能否播放、`seek(n, seconds)` 跳转和 `now()` 取当前时间。播放或暂停这部番时，`now()` 返回 `{ episode, seconds }`，其他情况返回 `null` |
+| `filifili:shot` | 拓展 | `{ show, episode, seconds, image: { bytes, mime, width, height } }`。Filifili 当场回填 `done: Promise<boolean>`。存好兑现为 `true`，未存好或输入无效兑现为 `false`，由 Filifili 提示原因 |
 | `filifili:refresh` | 拓展 | 请 Filifili 重画 |
 | `filifili:open` | 拓展 | `{ show }`，打开这部番的详情页 |
 
 `show` 是 Bangumi 的条目 ID，`episode` 和 `n` 是从 1 数起的第几集；显示用的集号可能不同（续作接着上一季数）。
+
+截图所指的番和集数必须存在。`seconds` 必须是有限的非负数，图片必须是以 JPEG 文件头开头、大小不超过 4 MB 的 `image/jpeg`，宽高是正整数。Filifili 不会接收不符合这些条件的截图。
 
 详情页里 `.ffl-src` 这一块留给拓展放自己的界面，没人用时不占地方。上面写着 `data-show-id`、`data-next-episode`、`data-next-episode-label`、`data-title`、`data-original-title`。
 
@@ -86,13 +93,16 @@ Filifili keeps track of the anime you watch: a weekly schedule, a seasonal catal
 
 - Requires Forsion 2.14.3 or later. The list starts empty, and the schedule shows everything airing this week until you add a show. Open **Filifili** in the left rail, go to **Catalog**, open a show and choose **Start watching**.
 - Choose the circle in front of an episode to say you have watched up to it. You can undo that.
+- When a playback add-on supports capture, choose **Capture a note** below the player to save the current frame and time in your watch notes. Select an image to enlarge it and press Esc to close it. Select a time to jump to that episode and position when a source is available. New notes use the episode and time when you start typing unless you set either yourself.
+- Screenshots stay on this computer in the plugin data folder under `shots/<note ID>.jpg`. Cleanup starts counting when it first finds an unreferenced image. The image must remain unreferenced for more than seven days.
+- In a local vault, exported images go in a new `<name> images` folder beside the note. Online vaults and versions without image support get text only. If export stops, Filifili tells you where to find any images it wrote. If a note already exists, cancel, open it or save a numbered copy. Older hosts without exclusive creation can only check the name before writing.
 - To bring in your public Bangumi collection, go to Settings → Plugin settings → Filifili, enter your username and choose **Read**. Shows already on your list are never changed. If a page fails, nothing is imported.
 - Reminders appear once a day (20:00 by default) while Forsion is open. Bangumi only gives the air date, not the hour.
 - Your records are never deleted because Bangumi is unreachable or a show disappears. If your list can't be read, the plugin stops instead of treating it as empty.
 - Titles are shown in the original language in the English interface, because Bangumi has no English titles.
 - **Your list does not sync between devices at the moment.** The plugin declares `syncData`, but Forsion has turned off account sync for plugin data.
 - It connects only to `api.bgm.tv` and `lain.bgm.tv`. Your username is used only when you choose **Read** and is not stored.
-- On desktop, Tangu gets one read-only tool, `filifili_list`. It is not available on phones. The phone version has not been tested on a device.
+- On desktop, Tangu gets one read-only tool, `filifili_list`. It can tell which notes have screenshots but cannot see their contents. It is not available on phones. The phone version has not been tested on a device.
 
 ### For add-on authors
 
@@ -101,13 +111,16 @@ Add-ons talk to Filifili through events on `window`. The other side fills its an
 | Event | Sent by | `detail` |
 |---|---|---|
 | `filifili:changed` | Filifili | The page or the records changed |
-| `filifili:ask` | Add-on | Send `{ show }`, or `null` for the show that is open. `answer` gets the titles, progress, next episode and the episode list, or `null` |
-| `filifili:watched` | Add-on | `{ show, episode }`: finished. Recorded forward only, with undo. `heard: true` means it was taken |
-| `filifili:player` | Filifili | `{ show }`. An add-on that can play it fills in `play(n)` and optionally `has(n)`, and each episode gets a play button |
+| `filifili:ask` | Add-on | Send `{ show }` with `show: null` for the open show. `answer` gives the Chinese search title (`title`), display name (`name`), progress, next episode and episode numbers, titles and air status. It is `null` if the show is unknown |
+| `filifili:watched` | Add-on | `{ show, episode }` marks an episode finished, with undo. Progress only moves forward. Completed shows and out-of-range episodes are skipped. Filifili sets `heard: true` when it accepts the event |
+| `filifili:player` | Filifili | `{ show }`. A playback add-on supplies `play(n)` and optionally `has(n)` to check availability, `seek(n, seconds)` to jump and `now()` to get the current time. `now()` returns `{ episode, seconds }` when this show is playing or paused, otherwise `null` |
+| `filifili:shot` | Add-on | `{ show, episode, seconds, image: { bytes, mime, width, height } }`. Filifili immediately sets `done: Promise<boolean>`. It resolves to `true` on save or `false` on invalid input or a save error. Filifili tells the user why |
 | `filifili:refresh` | Add-on | Asks Filifili to redraw |
-| `filifili:open` | Add-on | `{ show }`: opens its page |
+| `filifili:open` | Add-on | `{ show }` opens its page |
 
 `show` is the Bangumi subject ID; `episode` and `n` count from 1. The `.ffl-src` block on a show's page is free for add-ons and carries `data-show-id`, `data-next-episode`, `data-next-episode-label`, `data-title` and `data-original-title`.
+
+For `filifili:shot`, the show and episode must exist. `seconds` must be a finite non-negative number. The image must be an `image/jpeg` beginning with a JPEG file header, no larger than 4 MB, with positive integer dimensions. Filifili rejects other data.
 
 ## 开发
 

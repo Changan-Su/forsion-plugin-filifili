@@ -1,5 +1,10 @@
 # 更新日志
 
+## 0.3.0 — 2026-12-27
+
+- 播放页可以把当前画面截图记进观看笔记，截图单独存放，笔记可以跳回播放时间，也能整理进智库。
+- Watch notes can include a frame from the player, jump back to its time and copy the image into a vault note.
+
 ## 0.2.0 — 2026-12-27
 
 - 一部番都没加时，时间表直接显示这一周全部在播的番。加了第一部之后缺省看「我追的」，你自己切过的会记住。

@@ -24,7 +24,7 @@ export async function load(dir) {
   try { snap = JSON.parse(text) } catch { return { error: error('DAMAGED', 'The shared list is damaged. Ask the user to restart Forsion. This does not mean the list is empty.') } }
   if (snap?.error) return { error: error('PLUGIN_CANNOT_READ', `${APP.name} itself cannot read the user's saved list right now (${snap.error}, as of ${snap.writtenAt}). Tell the user to open it, which explains what to do. This does not mean the list is empty.`) }
   const fits = (list, test) => Array.isArray(list) && list.every((x) => x && typeof x === 'object' && test(x))
-  if (snap?.schema !== 1 || !fits(snap.shows, (s) => typeof s.title === 'string' && STATUS.includes(s.status) && Number.isInteger(s.watched)) || !fits(snap.notes, (x) => typeof x.text === 'string')) return { error: error('UNKNOWN_FORMAT', 'The shared list is in a format this tool does not know. Ask the user to restart Forsion. This does not mean the list is empty.') }
+  if (snap?.schema !== 1 || !fits(snap.shows, (s) => typeof s.title === 'string' && STATUS.includes(s.status) && Number.isInteger(s.watched)) || !fits(snap.notes, (x) => typeof x.text === 'string' && (x.hasScreenshot === undefined || typeof x.hasScreenshot === 'boolean'))) return { error: error('UNKNOWN_FORMAT', 'The shared list is in a format this tool does not know. Ask the user to restart Forsion. This does not mean the list is empty.') }
   return { snap }
 }
 
@@ -48,14 +48,14 @@ export function answer(snap, args = {}, now = new Date()) {
   }).sort((a, b) => STATUS.indexOf(a.status) - STATUS.indexOf(b.status) || (b.unwatchedAired ?? -1) - (a.unwatchedAired ?? -1))
   const page = view.slice(offset, offset + MAX), ids = new Set(page.map((s) => s.id)), all = snap.notes.filter((x) => ids.has(x.showId))
   let room = NOTE_CHARS; const notes = []
-  for (const x of all) { room -= x.text.length + 60; if (room < 0 && notes.length) break; notes.push(x) }
+  for (const x of all) { room -= x.text.length + 60; if (room < 0 && notes.length) break; notes.push({ ...x, hasScreenshot: x.hasScreenshot === true }) }
   return JSON.stringify({
     ok: true, today, dataAsOf: snap.writtenAt, totalOnList: snap.shows.length, matched: hit.length, returned: page.length, remaining: Math.max(0, hit.length - offset - page.length),
     shows: page, notes, ...(notes.length < all.length ? { notesLeftOut: all.length - notes.length, notesHint: 'Narrow the query to one show to get the rest.' } : {}),
   })
 }
 
-const DESCRIPTION = `Read the user's anime watch list from the ${APP.name} plugin: what they are watching, plan to watch or have finished, how far they got, how many episodes have aired, their own ratings and their watch notes. Use it whenever the user asks about the anime they follow, their progress, what they have fallen behind on, or their watch notes. Read-only: it cannot change progress or ratings; if the user wants that, tell them to do it in ${APP.name}. Results: "watched" is the last episode the user finished (they have seen 1 to that number). "airedEpisodes" and "unwatchedAired" are null when unknown: say so instead of guessing. "rating" is the user's own score out of 10, "bangumiScore" is the public one. Notes are the user's own words. "ok": false means the list could not be read: report the message, never say the list is empty. When "remaining" is above 0, call again with a larger offset before you summarise.`
+const DESCRIPTION = `Read the user's anime watch list from the ${APP.name} plugin: what they are watching, plan to watch or have finished, how far they got, how many episodes have aired, their own ratings and their watch notes. Use it whenever the user asks about the anime they follow, their progress, what they have fallen behind on, or their watch notes. Read-only: it cannot change progress or ratings; if the user wants that, tell them to do it in ${APP.name}. Results: "watched" is the last episode the user finished (they have seen 1 to that number). "airedEpisodes" and "unwatchedAired" are null when unknown: say so instead of guessing. "rating" is the user's own score out of 10, "bangumiScore" is the public one. Notes are the user's own words. A note with "hasScreenshot": true includes a screenshot, but this tool cannot see the image content. "ok": false means the list could not be read: report the message, never say the list is empty. When "remaining" is above 0, call again with a larger offset before you summarise.`
 
 export default {
   activate(ctx) {

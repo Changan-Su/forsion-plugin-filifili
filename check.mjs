@@ -122,15 +122,218 @@ T('R5 移出列表：先问；笔记一起删，撤销一起回来；没点确�
   await p.removeShow(1); A.equal(h.data, before); h.confirm = true; await p.removeShow(1); A.deepEqual([h.show(1), h.doc().notes], [undefined, [notes[1]]])
   await lastNote(h).action.run(); A.deepEqual(h.show(1), JSON.parse(before).shows[1]); A.equal(h.doc().notes.length, 2)
 })
-T('R6 整理成笔记：同名不覆盖，另起名字；检查和写之间冒出来的也不盖', async () => {
+T('R6 整理成笔记：同名不覆盖，打开原文或取消都不写', async () => {
   const h = makeHost(world(), { data: seed({ 1: REC('doing', 3) }, [{ id: 'a', show: 1, ep: 2, t: '13:25', x: '雾散了', at: 2 }, { id: 'b', show: 1, ep: 0, x: '总的感觉', at: 1 }]) }), p = await h.open(), dir = `Plugins/${APP.id}`
   await p.toVault(1); const text = h.vault.get(`${dir}/甲番.md`); A.equal(text, '## 整部番\n\n总的感觉\n\n## 第 2 集 第 2 话的标题\n\n**13:25** 雾散了\n'); A.equal(h.opened.at(-1), `${dir}/甲番.md`)
-  h.vault.set(`${dir}/甲番.md`, '用户后来写的'); await p.toVault(1); A.equal(h.vault.get(`${dir}/甲番.md`), '用户后来写的'); const d = h.dialogs.at(-1); A.match(d.title, /已经有一篇/)
-  h.beforeCreate = (f) => { if (f.endsWith('甲番 2.md') && !h.vault.has(f)) h.vault.set(f, '抢先写的') }; await d.actions.at(-1).run(); A.equal(h.vault.get(`${dir}/甲番 2.md`), '抢先写的'); A.ok(h.vault.has(`${dir}/甲番 3.md`))
+  h.vault.set(`${dir}/甲番.md`, '用户后来写的'); await p.toVault(1); A.equal(h.vault.get(`${dir}/甲番.md`), '用户后来写的'); const d = h.dialogs.at(-1); A.match(d.title, /已经有一篇/); A.equal(d.actions.length, 3)
+  h.opened.length = 0
+  await d.actions[0].run?.(); A.equal(h.opened.length, 0); A.equal(h.vault.size, 1)
+  await d.actions[1].run(); A.equal(h.opened.at(-1), `${dir}/甲番.md`); A.equal(h.vault.size, 1)
+  h.beforeCreate = (path) => { if (path.endsWith(' 2.md')) h.vault.set(path, '别人先写的') }
+  await d.actions[2].run()
+  A.deepEqual(['', ' 2', ' 3'].map((s) => h.vault.get(`${dir}/甲番${s}.md`)), ['用户后来写的', '别人先写的', text])
+  A.equal(h.opened.at(-1), `${dir}/甲番 3.md`)
 })
 T('R6 没有智库、查不出文件在不在：不写', async () => {
   const h = makeHost(world(), { data: seed({ 1: REC('doing', 3) }, [{ id: 'a', show: 1, ep: 2, x: '字' }]), root: null }), p = await h.open(); await p.toVault(1); A.equal(h.vault.size, 0); A.match(lastNote(h).m, /智库/)
-  h.root = '/vault'; h.statFails = true; await p.toVault(1); A.equal(h.vault.size, 0); A.match(lastNote(h).m, /没有写成/)
+  h.root = '/vault'; h.statFails = true; await p.toVault(1); A.equal(h.vault.size, 0); A.match(lastNote(h).m, /笔记没有写成/)
+})
+const jpeg = new Uint8Array([255, 216, 255, 224]), pic = { bytes: jpeg, mime: 'image/jpeg', width: 640, height: 360 }
+const shots = (h) => [...h.files.keys()].filter((k) => k.startsWith('shots/'))
+function shot(p, patch = {}) {
+  const d = tell(p, 'shot', { show: 1, episode: 1, seconds: 1112, image: pic, ...patch })
+  A.ok(d.done instanceof Promise)
+  return d.done
+}
+T('截图事件：非法输入和缺存储都回 false，记录和文件不变', async () => {
+  const h = makeHost(world(), { data: seed({ 1: REC('doing', 0) }) }), p = await h.open(), before = h.data
+  const detached = new ArrayBuffer(4); structuredClone(detached, { transfer: [detached] })
+  const large = new Uint8Array(4 * 1024 * 1024 + 1); large.set(jpeg)
+  const bad = [{ bytes: detached }, { bytes: large }, { bytes: jpeg.slice(1) }, { mime: 'image/png' }, { width: 0 }, { height: -1 }, { width: 1.2 }, { height: NaN }]
+  for (const x of [{ show: 999 }, { show: '1' }, { episode: 0 }, { episode: 13 }, { episode: 1.5 }, { image: null },
+    ...[-1, NaN, Infinity, '1'].map((seconds) => ({ seconds })), ...bad.map((b) => ({ image: { ...pic, ...b } }))]) A.equal(await shot(p, x), false)
+  const q = await makeHost(world(), { data: before, tweak: (ctx) => { delete ctx.storage } }).open()
+  A.equal(await shot(q), false); A.equal(h.data, before); A.deepEqual(shots(h), [])
+})
+T('截图：先写图再加番，右栏独立；删除和移出用原来的撤销，保留后来状态', async () => {
+  const h = makeHost(world()), p = await h.open()
+  p.openShow(2); await h.idle(p)
+  const save = p.ctx.saveData
+  p.ctx.saveData = async (d) => { for (const n of d.notes) A.deepEqual(h.files.get(`shots/${n.id}.jpg`), jpeg); return save(d) }
+  A.equal(await shot(p), true)
+  const n = h.doc().notes[0], path = `shots/${n.id}.jpg`
+  A.deepEqual([h.show(1).s, h.saves, n.x, n.t, n.p, p.state.id, p.state.noteTarget], ['doing', 1, '', '18:32', { w: 640, h: 360 }, 2, 1])
+  A.match(lastNote(h).m, /截下了 18:32 的画面/)
+  await p.noteAct(`nmenu:${n.id}`); await h.menu.at(-1).run(); A.equal(h.doc().notes.length, 0); A.ok(h.files.has(path))
+  await lastNote(h).action.run(); A.deepEqual(h.doc().notes, [n])
+  await p.removeShow(1); const undo = lastNote(h).action; A.equal(h.doc().notes.length, 0); A.ok(h.files.has(path))
+  await p.change(core.setStatus(show(1), 'wish', 3)); await shot(p); await undo.run()
+  A.equal(h.show(1).s, 'wish'); A.equal(h.doc().notes.length, 2); A.deepEqual(h.doc().notes.at(-1), n); A.ok(h.files.has(path))
+  const pending = shot(p); p.openShow(2); A.equal(await pending, true); A.equal(p.state.noteTarget, null)
+  const focused = { isConnected: true, focus() { p.doc.activeElement = this } }
+  p.doc.activeElement = focused; p.ctx.openView = () => { p.doc.activeElement = null }
+  A.equal(await shot(p), true); A.equal(p.doc.activeElement, focused)
+  p.ctx.openView = () => { throw Error() }; p.ctx.notify = () => { throw Error() }
+  A.equal(await shot(p), true); A.equal(h.doc().notes.length, 5)
+})
+T('截图：写图、读记录、超上限和结果未知', async () => {
+  for (const failure of ['image', 'loadFails', 'unreadable', 'huge', 'saveFails']) {
+    const data = seed({ 1: REC('doing', 1) }, failure === 'huge' ? [{ id: 'old', show: 1, x: 'x'.repeat(500 * 1024) }] : [])
+    const h = makeHost(world(), { data }), p = await h.open()
+    if (failure === 'image') p.ctx.storage.write = async () => { throw Error() }
+    h[failure] = true
+    A.equal(await shot(p), false); A.equal(h.data, data); A.equal(shots(h).length, failure === 'saveFails' ? 1 : 0)
+    if (failure === 'saveFails') A.match(lastNote(h).m, /检查/)
+    if (failure === 'unreadable') { h.unreadable = false; A.equal(await shot(p), false); A.equal(shots(h).length, 0) }
+  }
+})
+T('截图和文字按集数、时间、写入时间倒排，单张异常不妨碍其他行；只给可跳时间按钮', async () => {
+  const a = crypto.randomUUID(), b = crypto.randomUUID()
+  const data = seed({ 1: REC('doing', 1) }, [[a, 1, '07:52', 3], ['bad/id', 1, '18:32', 1], ['all', 0, '11:20', 2], [b, 1, '13:25', 2], ['txt', 1, '13:25', 9]].map(([id, ep, t, at]) => ({ id, show: 1, ep, t, at, x: '字', p: id === 'txt' ? undefined : { w: id === b ? -1 : 2, h: 1 } })))
+  const h = makeHost(world(), { data }), p = await h.open(); p.state.id = 1
+  const rows = () => p.notesPage().filter((x) => x.k.startsWith('note:'))
+  A.deepEqual(rows().map((x) => x.k), ['bad/id', 'txt', b, a, 'all'].map((x) => `note:${x}`))
+  A.equal(rows().filter((x) => x.html.includes('data-act="zoom"')).length, 1)
+  let seek = null
+  p.win.addEventListener('filifili:player', ({ detail }) => Object.assign(detail, { play() {}, seek }))
+  A.ok(!rows().some((x) => x.html.includes('ntime:')))
+  seek = () => {}; A.equal(rows().filter((x) => x.html.includes('ntime:')).length, 4)
+  p.ctx.storage.url = () => { throw Error() }; A.match(rows()[3].html, /截图不在/)
+})
+T('截图：分番保存草稿，手填时间或集数各自优先，保存期间继续输入不丢字', async () => {
+  const h = makeHost(world(), { data: seed({ 1: REC('doing', 1) }) }), p = await h.open(); p.state.id = 1
+  const field = (kind) => ({ dataset: { in: kind }, value: '' }), note = field('note'), time = field('time')
+  const root = { querySelector: (s) => s.includes('time') ? time : note }, type = (el, v) => { el.value = v; p.noteInput(root, el) }
+  A.doesNotMatch(p.notesPage().at(-1).html, /会带上/)
+  p.win.addEventListener('filifili:player', ({ detail }) => { detail.now = () => ({ episode: 3, seconds: 125 }) })
+  let selected
+  p.ctx.ui.mountControl = (_, o) => ({ update: ({ value }) => { selected = value }, dispose() {} })
+  const panel = { querySelector: () => ({}) }
+  p.notesPage().at(-1).live(panel)
+  type(time, '01:12'); type(note, '草稿'); A.equal(p.drafts.get(1).ep, 3); A.equal(time.value, '01:12'); p.notesPage().at(-1).sync(panel); A.equal(selected, '3')
+  type(time, ''); type(note, ''); p.drafts.set(1, { ep: 2, manualEp: true }); type(note, '手选')
+  p.openShow(2); await h.idle(p); A.equal(p.drafts.get(2), undefined)
+  await shot(p); A.equal(p.drafts.get(1).ep, 2); A.equal(time.value, '02:05')
+  const saving = p.addNote(root); type(note, '下一条'); await saving
+  A.equal(p.drafts.get(1).x, '下一条'); A.equal(h.doc().notes.at(-1).x, '手选')
+})
+const dir = `Plugins/${APP.id}`, md = `${dir}/甲番.md`
+async function pictured() {
+  const h = makeHost(world(), { data: seed({ 1: REC('doing', 1) }) }), p = await h.open()
+  await shot(p); await shot(p, { seconds: 5 })
+  return { h, p, ids: h.doc().notes.map((x) => x.id) }
+}
+T('截图整理进智库：先读齐两张图、选空目录、写图、独占建文；同名打开和取消零写入', async () => {
+  const { h, p, ids } = await pictured()
+  h.vault.set(`${dir}/甲番 截图/留着.jpg`, jpeg)
+  await p.toVault(1)
+  const paths = ids.map((id) => `${dir}/甲番 截图 2/${id}.jpg`)
+  A.deepEqual(h.vaultLog, [...ids.map((id) => `read:shots/${id}.jpg`), `stat:${md}`, `stat:${dir}/甲番 截图`, `stat:${dir}/甲番 截图 2`, ...paths.flatMap((path) => [`stat:${path}`, `writeBytes:${path}`]), `writeFileScoped:${md}`])
+  const body = h.vault.get(md); A.ok(body.indexOf(ids[1]) < body.indexOf(ids[0])); A.ok(body.includes(`![](甲番%20截图%202/${ids[0]}.jpg)\n\n**18:32**`))
+  A.equal(p.encodeDest('%#| ()<>'), '%25%23%7C%20%28%29%3C%3E')
+  for (const i of [0, 1]) {
+    h.vaultLog.length = 0; await p.toVault(1); await h.dialogs.at(-1).actions[i].run?.()
+    A.deepEqual(h.vaultLog.map((s) => s.split(':')[0]), ['read', 'read', 'stat'])
+  }
+  h.beforeCreate = (path) => { if (path.endsWith(' 2.md')) h.vault.set(path, '先到') }
+  await h.dialogs.at(-1).actions[2].run()
+  A.equal(h.vault.get(md), body); A.equal(h.vault.get(`${dir}/甲番 2.md`), '先到')
+  const copy = h.vault.get(`${dir}/甲番 3.md`)
+  for (const id of ids) { A.ok(copy.includes(`甲番%203%20截图/${id}.jpg`)); A.ok(h.vault.has(`${dir}/甲番 3 截图/${id}.jpg`)) }
+})
+T('截图整理：双窗口共用导出锁；在线、旧宿主、缺图和独占图片写入', async () => {
+  const { h, p } = await pictured(), q = await h.open({ search: '?window=popout' })
+  await Promise.all([p.toVault(1), q.toVault(1)])
+  A.equal(h.vault.size, 3); A.equal(h.dialogs.length, 1)
+  for (const mode of ['online', 'noBytes', 'missing', 'commit', 'legacy']) {
+    const { h, p, ids } = await pictured(), app = p.ctx.app
+    if (mode === 'online') app.vaultKind = 'online'
+    if (mode === 'noBytes') delete app.writeBytes
+    if (mode === 'missing') h.files.delete(`shots/${ids[0]}.jpg`)
+    if (mode === 'legacy') delete app.writeFileScoped
+    if (mode === 'commit') app.commitBytes = async (path, bytes, opts) => { A.deepEqual(opts, { expected: null, root: h.root }); h.vault.set(path, bytes); return { ok: true } }
+    await p.toVault(1)
+    A.ok(h.vault.has(md)); A.ok(h.vaultLog.at(-1).startsWith(mode === 'legacy' ? 'writeFile:' : 'writeFileScoped:'))
+    if (mode === 'online' || mode === 'noBytes') { A.match(lastNote(h).m, /只写了文字/); A.equal(h.vault.size, 1) }
+    if (mode === 'missing') A.match(lastNote(h).m, /少了 1 张/)
+    if (mode === 'commit') A.ok(!h.vaultLog.some((s) => s.startsWith('writeBytes:')))
+  }
+})
+T('截图整理：切库、写到一半、建文结果不明、打开失败都不回收', async () => {
+  for (const mode of ['stat', 'image', 'partial', 'unknown', 'open', 'notice', 'occupied', 'dialog']) {
+    const { h, p } = await pictured(), vault = h.vault, app = p.ctx.app
+    if (mode === 'stat') h.afterStat = (path) => { if (path.endsWith('.jpg')) h.root = '/other' }
+    if (mode === 'image') h.afterImage = (path) => { h.root = '/other'; h.vault.set(path, '原图') }
+    if (mode === 'partial') h.afterImage = () => { throw Error() }
+    if (mode === 'unknown') app.writeFileScoped = async (path, body) => { h.vault.set(path, body); throw Error() }
+    if (mode === 'open') app.openNote = () => { throw Error() }
+    if (mode === 'notice') { h.files.delete(shots(h)[0]); p.ctx.notify = () => { throw Error() } }
+    if (mode === 'occupied') {
+      const target = `${dir}/甲番 截图/${h.doc().notes[0].id}.jpg`
+      h.afterStat = (path) => { if (path === `${dir}/甲番 截图`) vault.set(target, '原图') }
+    }
+    if (mode === 'dialog') vault.set(md, '原文')
+    await p.toVault(1)
+    if (mode === 'dialog') {
+      h.root = '/other'; const actions = h.dialogs.at(-1).actions
+      await actions[1].run(); await actions[2].run(); A.equal(h.vault.size, 0); A.ok(!h.opened.includes(md))
+    }
+    A.ok(!h.vaultLog.some((s) => s.startsWith('trash:')))
+    if (mode === 'stat') A.equal(h.vault.size + vault.size, 0)
+    if (mode === 'notice') { A.equal(vault.size, 2); A.ok(vault.has(md)) }
+    if (mode === 'image' || mode === 'occupied') A.deepEqual([...h.vault.values()], ['原图'])
+    if (['image', 'partial', 'unknown'].includes(mode)) A.match(lastNote(h).m, /\/vault.*Plugins\/filifili\/甲番 截图/)
+    if (['open', 'unknown'].includes(mode)) { A.equal(vault.size, 3); A.doesNotMatch(lastNote(h).m, /没有写成/) }
+  }
+})
+const orphanFile = 'cache/shot-orphans.json', day = 86400000
+function orphanHost() {
+  const id = crypto.randomUUID(), path = `shots/${id}.jpg`, now = Date.now(), old = now - 8 * day
+  const h = makeHost(world(), { data: seed({}), now })
+  h.files.set(path, jpeg); h.fileTimes.set(path, old); h.files.set(orphanFile, JSON.stringify({ [id]: old }))
+  return { h, id, path }
+}
+T('截图清理：主窗一次，首次无引用重新计时，回归引用清掉标记，必须超过七天', async () => {
+  const { h, id, path } = orphanHost()
+  const q = await h.open({ search: '?window=settings' }); A.ok(h.files.has(path)); q.stop()
+  h.files.set(orphanFile, '{')
+  const p = await h.open(); A.equal(JSON.parse(h.files.get(orphanFile))[id], h.now)
+  h.now += 8 * day; await p.cleanShots(); A.ok(h.files.has(path)); p.stop()
+  h.data = seed({}, [{ id: id.toUpperCase() }]); (await h.open()).stop(); A.deepEqual(JSON.parse(h.files.get(orphanFile)), {})
+  h.data = seed({}); (await h.open()).stop(); h.now += 7 * day; (await h.open()).stop(); A.ok(h.files.has(path))
+  h.now++; await h.open(); A.ok(!h.files.has(path))
+})
+T('截图清理：拒绝非本插件文件、近照、空或损坏记录、读取失败、阻断和失效的窗口', async () => {
+  for (const mode of ['null', 'bad', 'new', 'loadFails', 'unreadable', 'listFails', 'cacheFails', 'fresh', 'folder', 'blocked', 'stop', 'writeFails', 'secondNull', 'secondBad', 'secondNew', 'secondFail', 'secondBroken', 'secondRef']) {
+    const { h, id, path } = orphanHost()
+    if (mode === 'fresh') h.fileTimes.set(path, h.now)
+    if (mode === 'null') h.data = null
+    if (mode === 'bad') h.data = '{}'
+    if (mode === 'new') h.data = '{"v":2}'
+    h[mode] = true
+    h.tweak = (ctx) => {
+      const { list, write } = ctx.storage, load = ctx.loadData
+      ctx.storage.list = async (dir) => {
+        if (dir !== 'shots') return list(dir)
+        if (mode === 'blocked') ctx.probe.state.blocked = 'damaged'
+        if (mode === 'stop') p.stop()
+        if (mode === 'folder') return [{ name: id + '.jpg', kind: 'folder', mtime: 1 }]
+        return list(dir)
+      }
+      ctx.storage.write = async (k, v) => { if (k === orphanFile && mode === 'writeFails') throw Error(); return write(k, v) }
+      let calls = 0
+      ctx.loadData = async () => {
+        if (++calls !== 3) return load()
+        if (mode === 'secondFail') throw Error()
+        if (mode === 'secondBroken') throw Object.assign(Error(), { code: 'plugin-data-unreadable' })
+        return ({ secondNull: null, secondBad: {}, secondNew: { v: 2 }, secondRef: { ...core.blank(), notes: [{ id }] } })[mode] ?? (mode === 'secondNull' ? null : load())
+      }
+    }
+    const p = h.boot(); await p.boot; await p.idle(); A.ok(h.files.has(path), mode); p.stop()
+  }
+  const { h, path, id } = orphanHost(), other = ['cover.jpg', 'holiday.2025.jpg', id.toUpperCase() + '.jpg', id + '.png', id + '.jpg.jpg', 'more/' + id + '.jpg']
+  for (const x of other) { h.files.set('shots/' + x, jpeg); h.fileTimes.set('shots/' + x, 1) }
+  await h.open(); A.ok(!h.files.has(path)); A.equal(shots(h).length, other.length)
 })
 T('R7 两个窗口交替改、同时改：谁的都不丢', async () => {
   const h = makeHost(world(), { data: seed({ 1: REC('doing', 3), 2: REC('doing', 1) }) }), a = await h.open(), b = await h.open({ search: '?window=settings' })
@@ -224,6 +427,15 @@ T('工具：读快照，已播几集按提问那天算；看不到就报错，�
 T('工具：快照没写成会补写；里面有认不出的条目就报错', async () => {
   const h = makeHost(world(), { data: seed({ 1: REC('doing', 7) }) }), p = await h.open(), seenNow = () => JSON.parse(h.files.get('agent/list.json')).shows[0].watched; await sleep(20); h.shareFails = true; await p.mark(1, 8); await sleep(20); A.equal(seenNow(), 7); h.shareFails = false; p.tick(); await sleep(20); A.equal(seenNow(), 8)
   const dir = mkdtempSync(join(tmpdir(), 'shelf-')); try { mkdirSync(join(dir, 'agent')); for (const x of [{ shows: [null], notes: [] }, { shows: [{ title: 'a' }], notes: [] }, { shows: [], notes: [{}] }]) { writeFileSync(join(dir, 'agent/list.json'), JSON.stringify({ schema: 1, ...x })); A.equal(JSON.parse((await toolLoad(dir)).error).error, 'UNKNOWN_FORMAT') } } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+T('快照和智库正文：截图只带标记，正文带标准 Markdown 图片，空正文可读', () => {
+  const doc = { ...core.blank(), shows: { 1: REC('doing', 1) }, notes: [{ id: 'shot-1', show: 1, ep: 1, t: '18:32', x: '', p: { w: 640, h: 360 }, at: 1 }] }, snap = core.snapshot(doc, () => ({ eps: 1, list: [[1, '', '', '']] }), null, Date.now())
+  A.deepEqual(snap.notes[0].hasScreenshot, true); A.equal(Object.hasOwn(snap.notes[0], 'path'), false)
+  const body = (path) => core.noteBody(doc.notes, { list: [[1, '', '', '']] }, { zh: true, ep: (n) => `第 ${n} 集`, whole: '整部番' }, path)
+  A.equal(body(() => 'dir/image.jpg'), '## 第 1 集\n\n![](dir/image.jpg)\n\n**18:32**\n')
+  A.doesNotMatch(body(), /!\[/)
+  A.equal(JSON.parse(answer({ schema: 1, shows: [{ id: 1, title: 'a', status: 'doing', watched: 0 }], notes: [{ showId: 1, text: '旧' }] })).notes[0].hasScreenshot, false)
+  A.equal(JSON.parse(answer({ schema: 1, shows: [{ id: 1, title: 'a', originalTitle: '', status: 'doing', watched: 0 }], notes: [{ showId: 1, text: '', hasScreenshot: true }] })).notes[0].hasScreenshot, true)
 })
 T('工具：几百部时分批给，说明还剩多少；笔记太长也说明', () => {
   const shows = Array.from({ length: 150 }, (_, i) => ({ id: i + 1, title: `t${i}`, originalTitle: '', status: 'done', watched: 1, airDates: null, updatedAt: null })), notes = Array.from({ length: 30 }, () => ({ showId: 1, text: '长'.repeat(500) })), a = JSON.parse(answer({ schema: 1, writtenAt: 'x', shows, notes }))

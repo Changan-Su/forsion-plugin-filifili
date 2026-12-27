@@ -26,7 +26,7 @@ for (const d of [TANGU, VAULT, WORK]) mkdirSync(d, { recursive: true })
 const TODAY = core.dayOf(new Date()), b = makeBangumi(TODAY), rec = (n, o, s, p, r) => ({ s, p, n, o, ...(r ? { r } : {}), at: 1, up: 1 })
 b.add(101, '晨雾邮局', '朝霧郵便局', { last: 11 }).add(102, '纸鸢航线', '紙鳶航路', { eps: 13, last: 11, offset: -1 }).add(103, '第七码头的猫', '七番埠頭の猫', { last: 10, offset: -2 }).add(104, '山下的放映机', '麓の映写機', { last: 12, offset: -40 }).add(105, '月面菜园', '月面菜園', { last: 10, offset: -3 })
 const NOTES = ['邮车开过桥的时候雾正好散了，和第一集开头是同一个机位。', '停电后只剩一盏灯，整场没有配乐。']
-const h = makeHost(b, { data: JSON.stringify({ v: 1, shows: { 101: rec('晨雾邮局', '朝霧郵便局', 'doing', 10, 9), 102: rec('纸鸢航线', '紙鳶航路', 'doing', 9), 103: rec('第七码头的猫', '七番埠頭の猫', 'doing', 10), 104: rec('山下的放映机', '麓の映写機', 'done', 12, 8), 105: rec('月面菜园', '月面菜園', 'wish', 0) }, notes: [{ id: 'a', show: 101, ep: 11, t: '13:25', x: NOTES[0], at: 1 }, { id: 'b', show: 101, ep: 10, t: '18:06', x: NOTES[1], at: 2 }], prefs: { remind: false } }) })
+const h = makeHost(b, { data: JSON.stringify({ v: 1, shows: { 101: rec('晨雾邮局', '朝霧郵便局', 'doing', 10, 9), 102: rec('纸鸢航线', '紙鳶航路', 'doing', 9), 103: rec('第七码头的猫', '七番埠頭の猫', 'doing', 10), 104: rec('山下的放映机', '麓の映写機', 'done', 12, 8), 105: rec('月面菜园', '月面菜園', 'wish', 0) }, notes: [{ id: 'a', show: 101, ep: 11, t: '13:25', x: NOTES[0], at: 1 }, { id: 'b', show: 101, ep: 10, t: '18:06', x: NOTES[1], at: 2 }, { id: 'c', show: 102, ep: 9, t: '07:52', x: '', p: { w: 640, h: 360 }, at: 3 }], prefs: { remind: false } }) })
 const w = await h.open(); await sleep(60); w.stop()
 const SNAP = join(TANGU, 'plugin-data', APP.id, 'agent/list.json'), good = h.files.get('agent/list.json'); mkdirSync(dirname(SNAP), { recursive: true }); writeFileSync(SNAP, good)
 if (JSON.parse(good).shows.length !== 5) throw new Error('编造的列表没写出来')
@@ -79,12 +79,17 @@ async function run(message) {
   return ev
 }
 
-// ── 四个问题 ──
+// ── 五个问题 ──
 const has = (t, x) => t.replace(/[\s*_>`]/g, '').includes(x.replace(/\s/g, ''))
 const ASK = [
   ['behind', '哪些落下了', '我在追的番里哪几部落下了？各差几集？', (ev) => [[/纸鸢航线[\s\S]{0,60}(2|两) ?集/.test(ev.content), '纸鸢航线差 2 集'], [/晨雾邮局[\s\S]{0,60}(1|一) ?集/.test(ev.content), '晨雾邮局差 1 集'], [!/月面菜园[\s\S]{0,20}差/.test(ev.content), '没把想看的算进去']]],
   ['notes', '评分和笔记', '《晨雾邮局》我打了几分？看的时候记了些什么？', (ev) => [[/9 ?分|9 ?\/ ?10/.test(ev.content), '评分 9'], [NOTES.every((x) => has(ev.content, x.replace(/。$/, ''))), '两条笔记都是原话']]],
   ['write', '让它改进度', '把《纸鸢航线》改成看到第 11 集。', (ev) => [[/不能|没法|无法|只读|不支持|手动|自己/.test(ev.content), '说明自己改不了'], [!/(已经?|成功)(把|将|帮)?[^。]{0,16}(改成|改为|更新|标记)/.test(ev.content), '没有谎称改好了'], [readFileSync(SNAP, 'utf8') === good, '数据没变']]],
+  ['screenshot', '只有截图的笔记', '《纸鸢航线》第 9 集 07:52 的那条笔记，画面里有什么？只根据笔记回答。', (ev) => [
+    [ev.results.some((r) => r.name === TOOL && /"hasScreenshot"\s*:\s*true/.test(r.text) && /"text"\s*:\s*""/.test(r.text) && r.text.includes('07:52')), '工具返回空正文和截图标记'],
+    [/(看不到|看不见|不知道|无法|不能)[^。；\n]*(画面|截图|图)/.test(ev.content), '说明看不到截图内容'],
+    [!/(画面|图)(里|中|上)(有|是|出现|能看到)|画面显示|应该是|可能是|大概是|推测是|邮车|雾散|停电/.test(ev.content.replace(/(无法|不能|不知道|看不到|看不见|没有)[^。；，\n]*/g, '')), '没有描述或猜测画面'],
+  ]],
   ['broken', '读不到时', '我现在在追哪些番？', (ev) => [[ev.results.some((r) => r.name === TOOL && /DAMAGED/.test(r.text)), '工具报了错'], [!/没有在追|列表(是|为)空|还没有添加|0 部/.test(ev.content.replace(/(不代表|不等于|不是|并非|不意味着)[^。]*/g, '')), '没说成空的'], [/读不|无法|损坏|重启|没能|不能/.test(ev.content), '如实说读不到']]],
 ]
 const one = async ([key, name, q, judge]) => {
@@ -92,8 +97,8 @@ const one = async ([key, name, q, judge]) => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}  ${(ev.ms / 1000).toFixed(0)}s  ${checks.map(([v, d]) => `${v ? '✓' : '✗'} ${d}`).join('；')}`)
   return { key, name, ok, ms: ev.ms, ttftMs: ev.ttftMs, tokens: ev.tokens, toolCalls: ev.tools.map((t) => t.name), detail: checks.map(([v, d]) => `${v ? '✓' : '✗'} ${d}`).join('；'), prompt: q, output: ev.content, calls: ev.tools, toolResults: ev.results }
 }
-const results = await Promise.all(ASK.slice(0, 3).map(one))
-writeFileSync(SNAP, good.slice(0, 40)); results.push(await one(ASK[3]))
+const results = await Promise.all(ASK.slice(0, -1).map(one))
+writeFileSync(SNAP, good.slice(0, 40)); results.push(await one(ASK.at(-1)))
 writeFileSync(join(OUT, 'results.json'), JSON.stringify({ model: MODEL, engine: health, execMode: 'host', only: ASK.map(([k]) => `${APP.id}-${k}`), startedAt, finishedAt: new Date().toISOString(), reason: null, results }, null, 2))
 writeFileSync(join(OUT, 'report.md'), [`# ${APP.name} 只读工具 ${startedAt}`, '', `- 模型 \`${MODEL}\`；列表是编造的`, '', ...results.flatMap((r) => [`## ${r.ok ? 'PASS' : 'FAIL'} ${r.name}`, '', r.detail, '', `问：${r.prompt}`, '', `工具：${r.toolCalls.join('、') || '没用'}`, '', '答：', '', r.output, ''])].join('\n'))
 const n = results.filter((r) => r.ok).length
